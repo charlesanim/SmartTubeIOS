@@ -118,7 +118,8 @@ extension AuthService {
         let (parked, access, expiry) = (parkedAccounts, accessToken, tokenExpiry)
         persist { tokens, store in
             store.save(parked + [active])
-            await tokens.setAccount(active, access: access, expiry: expiry)
+            // Without the active one in place, its parked copy is the only one.
+            guard await tokens.setAccount(active, access: access, expiry: expiry) else { return }
             store.save(parked)
         }
     }

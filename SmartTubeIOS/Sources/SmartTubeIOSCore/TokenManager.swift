@@ -130,7 +130,9 @@ public actor TokenManager {
 
     /// Replaces everything about the active account. The old account's values are deleted first,
     /// so quitting midway can't leave one account's tokens next to another one's ID.
-    public func setAccount(_ account: ParkedAccount, access: String?, expiry: Date?) {
+    /// Returns whether the refresh token, which can't be fetched again, is safely stored.
+    @discardableResult
+    public func setAccount(_ account: ParkedAccount, access: String?, expiry: Date?) -> Bool {
         sapisid = nil
         deleteFromKeychain()
         // First, because launch reconciliation recognizes the account by it.
@@ -140,6 +142,7 @@ public actor TokenManager {
         setToken(
             access: access, refresh: account.refreshToken, expiry: expiry, accountName: account.name,
             avatarURL: account.avatarURL)
+        return Self.kcGet(service: service, key: "st_refresh_token") == account.refreshToken
     }
 
     /// Persists the SAPISID cookie to Keychain so it survives app restarts and
