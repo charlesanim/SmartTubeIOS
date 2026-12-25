@@ -99,7 +99,7 @@ public final class PlayerStateStore {
     let playerHostView: PersistentPlayerHostView
 
     /// The TV this phone controls, if any. PlayerRouter sends videos there while one is connected.
-    public let remote = RemotePlaybackController()
+    public let remote: RemotePlaybackController
 
     // MARK: - Init
 
@@ -109,6 +109,7 @@ public final class PlayerStateStore {
         let hostView = PersistentPlayerHostView()
         hostView.playerLayer.player = vm.player
         self.playerHostView = hostView
+        self.remote = RemotePlaybackController(castSource: YouTubeCastStreamSource(api: api))
     }
 
     // MARK: - Actions

@@ -26,17 +26,32 @@ public final class RemotePlaybackController {
     /// Why the last connection attempt failed or the connection ended, in words for the user.
     public var message: String?
 
+    /// The video that the screen couldn't play. `playFailedVideoInYouTubeApp` may still manage to.
+    public private(set) var failedVideo: Video?
+
     public private(set) var pairedTVs: [PairedTV]
 
     /// When `status` arrived. The screen only reports changes, so the position in between is derived.
     private var statusDate = Date.distantPast
     private var session: (any RemotePlaybackSession)?
     private var eventTask: Task<Void, Never>?
+    /// Goes up when an attempt to connect starts or a connection ends, which makes older attempts void.
+    private var attempt = 0
+    /// Where the last loaded video started.
+    private var startPosition: TimeInterval = 0
+    /// Connects to the YouTube app on the same screen, where there is that choice.
+    private var youTubeAppConnection: (@MainActor () async -> Bool)?
 
+    /// Finds the streams for direct casting.
+    let castSource: (any CastStreamSource)?
     private let tvStore: PairedTVStore
     private let pairing: LoungePairing
 
-    public init(tvStore: PairedTVStore = PairedTVStore(), pairing: LoungePairing = LoungePairing()) {
+    public init(
+        castSource: (any CastStreamSource)? = nil, tvStore: PairedTVStore = PairedTVStore(),
+        pairing: LoungePairing = LoungePairing()
+    ) {
+        self.castSource = castSource
         self.tvStore = tvStore
         self.pairing = pairing
         pairedTVs = tvStore.load()
@@ -89,38 +104,50 @@ public final class RemotePlaybackController {
 
     /// Connects to a linked TV. Returns whether it worked.
     public func connect(to tv: PairedTV) async -> Bool {
-        let device = LoungeDevice(id: tvStore.deviceId(), name: "SmartTube")
-        return await connect(LoungeSession(tv: tv, device: device), name: tv.name)
+        let device = loungeDevice
+        return await connect(to: tv.name) { LoungeSession(tv: tv, device: device) }
     }
+
+    /// How this phone introduces itself to TVs.
+    var loungeDevice: LoungeDevice { LoungeDevice(id: tvStore.deviceId(), name: "SmartTube") }
 
     // MARK: - Connection
 
-    /// Replaces the current connection with `session`. Returns whether it worked.
-    func connect(_ session: any RemotePlaybackSession, name: String) async -> Bool {
-        let previous = self.session
+    /// Replaces the current connection with the one from `makeSession`. Returns whether it worked.
+    func connect(
+        to name: String, youTubeApp: (@MainActor () async -> Bool)? = nil,
+        makeSession: @Sendable () async throws -> any RemotePlaybackSession
+    ) async -> Bool {
+        let previous = session
         reset()
         message = nil
-        self.session = session
         phase = .connecting(to: name)
-        let task = Task { [weak self] in
-            for await event in session.events { self?.handle(event) }
-        }
-        eventTask = task
+        youTubeAppConnection = youTubeApp
+        let current = attempt
         await previous?.disconnect()
+        var new: (any RemotePlaybackSession)?
         do {
+            let session = try await makeSession()
+            new = session
+            // The user may have cancelled or picked another screen in the meantime.
+            guard attempt == current else { return false }
+            self.session = session
+            eventTask = Task { [weak self] in
+                for await event in session.events { self?.handle(event) }
+            }
             try await session.connect()
         } catch {
             remoteLog.error("connect failed: \(String(describing: error), privacy: .public)")
-            // The user cancelled or picked another screen: this attempt no longer matters.
-            guard eventTask == task else { return false }
+            await new?.disconnect()
+            guard attempt == current else { return false }
             reset()
             message =
                 error as? LoungeError == .notPaired
                 ? "\(name) is no longer linked. Link it again with a new code." : "Couldn't connect to \(name)."
             return false
         }
-        guard eventTask == task else {
-            await session.disconnect()
+        guard attempt == current else {
+            await new?.disconnect()
             return false
         }
         phase = .connected(to: name)
@@ -129,8 +156,10 @@ public final class RemotePlaybackController {
 
     /// Stops the video on the screen, then disconnects.
     public func disconnect() {
-        guard let session else { return }
+        let session = session
         reset()
+        message = nil
+        guard let session else { return }
         Task {
             await session.send(.stop)
             await session.disconnect()
@@ -138,6 +167,9 @@ public final class RemotePlaybackController {
     }
 
     private func reset() {
+        attempt += 1
+        youTubeAppConnection = nil
+        failedVideo = nil
         eventTask?.cancel()
         eventTask = nil
         session = nil
@@ -160,6 +192,11 @@ public final class RemotePlaybackController {
             set(new)
         case .volume(let new):
             volume = new
+        case .loadFailed:
+            message = "Can't play “\(video?.title ?? "")” without ads on \(screenName ?? "")."
+            failedVideo = video
+            video = nil
+            status = nil
         case .disconnected:
             guard case .connected(let name) = phase else { return }
             reset()
@@ -178,8 +215,18 @@ public final class RemotePlaybackController {
 
     public func load(_ video: Video, position: TimeInterval = 0) {
         self.video = video
+        startPosition = position
+        failedVideo = nil
+        message = nil
         set(RemoteStatus(videoId: video.id, state: .buffering, position: position, duration: video.duration))
         send(.load(videoId: video.id, position: position))
+    }
+
+    /// Sends the video that failed to the YouTube app on the same screen.
+    public func playFailedVideoInYouTubeApp() async {
+        guard let failedVideo, let youTubeAppConnection else { return }
+        let position = startPosition
+        if await youTubeAppConnection() { load(failedVideo, position: position) }
     }
 
     public func togglePlayback() {

@@ -1,0 +1,364 @@
+import Foundation
+import Testing
+
+@testable import SmartTubeIOSCore
+
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+private typealias Namespace = CastMessage.Namespace
+
+/// Sleeps until cancelled, so that timeouts never fire.
+private let never: @Sendable (Duration) async throws -> Void = { _ in
+    let (stream, continuation) = AsyncStream<Never>.makeStream()
+    for await _ in stream {}
+    continuation.finish()
+    try Task.checkCancellation()
+}
+
+// MARK: - Messages
+
+@Suite("Cast messages")
+struct CastMessageTests {
+
+    @Test("Uses the wire format of the Cast protocol")
+    func encodes() {
+        let message = CastMessage(source: "s", destination: "d", namespace: "n", text: "é")
+        #expect(
+            Array(message.framed()) == [
+                0, 0, 0, 17, 8, 0, 18, 1, 115, 26, 1, 100, 34, 1, 110, 40, 0, 50, 2, 0xC3, 0xA9,
+            ])
+    }
+
+    @Test("Reads back what it writes, including lengths over one byte, and skips unknown fields")
+    func roundTrips() {
+        let message = CastMessage(
+            to: "x", Namespace.media, ["type": "LOAD", "text": String(repeating: "a", count: 300)])
+        var frame = message.framed()
+        #expect(CastMessage.length(from: frame.prefix(4)) == frame.count - 4)
+        // Field 9: varint 300. Field 10: 4 fixed bytes.
+        frame.append(contentsOf: [9 << 3, 0xAC, 2, 10 << 3 | 5, 1, 2, 3, 4])
+        #expect(CastMessage(body: frame.dropFirst(4)) == message)
+    }
+
+    @Test("Rejects malformed input")
+    func rejects() {
+        let body = CastMessage(Namespace.media, [:]).framed().dropFirst(4)
+        #expect(CastMessage(body: body.dropLast()) == nil)
+        #expect(CastMessage(body: Data([18, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F])) == nil)
+        #expect(CastMessage(body: Data()) == nil)
+        #expect(CastMessage.length(from: Data([0, 0, 0, 0])) == nil)
+        #expect(CastMessage.length(from: Data([0, 2, 0, 0])) == nil)
+        #expect(CastMessage.length(from: Data([0, 0, 1])) == nil)
+    }
+}
+
+// MARK: - Relay
+
+@Suite("Cast relay")
+struct CastRelayTests {
+
+    private static let variantPlaylist = """
+        #EXTM3U
+        #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="x",URI="https://manifest.googlevideo.com/audio.m3u8"
+        #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="vtt",NAME="en",URI="https://manifest.googlevideo.com/en.m3u8"
+        #EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="avc1.4D401E,mp4a.40.2",RESOLUTION=640x360,AUDIO="a",SUBTITLES="vtt"
+        https://manifest.googlevideo.com/360.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=2,CODECS="vp09.00.40.08,mp4a.40.2",RESOLUTION=1920x1080
+        https://manifest.googlevideo.com/vp9.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=3,CODECS="avc1.640033,mp4a.40.2",RESOLUTION=2560x1440
+        https://manifest.googlevideo.com/1440.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=4,CODECS="avc1.4D401E,mp4a.40.2",RESOLUTION=640x360,YT-EXT-AUDIO-CONTENT-ID="de.3"
+        https://manifest.googlevideo.com/dubbed.m3u8
+        """
+
+    private static func stream(_ url: String = "https://manifest.googlevideo.com/master.m3u8") throws -> CastStream {
+        CastStream(
+            title: "T", artworkURL: nil, isLive: false, playlistURL: try #require(URL(string: url)), userAgent: "UA")
+    }
+
+    /// A relay in front of a server that has `files` by last path component and echoes the range asked for.
+    private static func relay(_ files: [String: String]) -> CastRelay {
+        CastRelay(secret: "key") { request in
+            let url = try #require(request.url)
+            #expect(request.value(forHTTPHeaderField: "User-Agent") == "UA")
+            let range = request.value(forHTTPHeaderField: "Range")
+            let file = files[url.lastPathComponent]
+            let response = HTTPURLResponse(
+                url: url, statusCode: file == nil ? 403 : range == nil ? 200 : 206, httpVersion: nil,
+                headerFields: ["Content-Type": "video/mp2t", "Content-Range": range ?? ""])
+            return (Data((file ?? "").utf8), try #require(response))
+        }
+    }
+
+    private func text(_ response: CastRelay.Response) -> String { String(bytes: response.body, encoding: .utf8) ?? "" }
+
+    @Test("Keeps only what every Cast device plays, and routes it through the phone")
+    func rewritesVariants() throws {
+        let base = try #require(URL(string: "https://manifest.googlevideo.com/master.m3u8"))
+        let playlist = CastPlaylist.rewritten(Self.variantPlaylist, baseURL: base) { "\($1)!\($0.lastPathComponent)" }
+        #expect(
+            playlist == """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="x",URI="playlist!audio.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="avc1.4D401E,mp4a.40.2",RESOLUTION=640x360,AUDIO="a"
+                playlist!360.m3u8
+
+                """)
+        #expect(CastPlaylist.rewritten("<html>", baseURL: base) { "\($0)\($1)" } == nil)
+        let onlyVP9 = "#EXTM3U\n#EXT-X-STREAM-INF:CODECS=\"vp09\"\nx.m3u8"
+        #expect(CastPlaylist.rewritten(onlyVP9, baseURL: base) { "\($0)\($1)" } == nil)
+    }
+
+    @Test("The TV can follow the addresses down to a segment")
+    func servesChain() async throws {
+        let relay = Self.relay([
+            "master.m3u8": Self.variantPlaylist,
+            "360.m3u8": "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:5,\nseg.ts\n",
+            "seg.ts": "data",
+        ])
+        let url = try await relay.open(Self.stream(), host: "10.0.0.2:80")
+        #expect(url.host == "10.0.0.2")
+
+        let variants = await relay.respond(toHead: "GET \(url.path) HTTP/1.1\r\nHost: x")
+        #expect(variants.headers["Access-Control-Allow-Origin"] == "*")
+        let variant = try #require(text(variants).split(separator: "\n").last.flatMap { URL(string: String($0)) })
+        let media = await relay.respond(toHead: "GET \(variant.path) HTTP/1.1")
+        let segment = try #require(text(media).split(separator: "\n").last.flatMap { URL(string: String($0)) })
+
+        let part = await relay.respond(toHead: "GET \(segment.path) HTTP/1.1\r\nRANGE: bytes=0-3\r\nHost: x")
+        #expect(part.status == 206)
+        #expect(part.headers["Content-Range"] == "bytes=0-3")
+        #expect(part.headers["Content-Length"] == "4")
+        #expect(text(part) == "data")
+        #expect(await relay.respond(toHead: "HEAD \(segment.path) HTTP/1.1").body.isEmpty)
+        #expect(await relay.respond(toHead: "OPTIONS \(segment.path) HTTP/1.1").status == 204)
+    }
+
+    @Test("Refuses streams without a playable variant and addresses it didn't make")
+    func refuses() async throws {
+        let relay = Self.relay(["bad.m3u8": "#EXTM3U\n#EXT-X-STREAM-INF:CODECS=\"av01\"\nx.m3u8", "x": "secret"])
+        await #expect(throws: CastError.noPlayableStream) {
+            try await relay.open(Self.stream("https://manifest.googlevideo.com/bad.m3u8"), host: "h")
+        }
+        func status(_ target: String, secret: String = "key") async -> Int {
+            let encoded = Data(target.utf8).base64EncodedString()
+            return await relay.respond(toHead: "GET /\(secret)/s/\(encoded) HTTP/1.1").status
+        }
+        #expect(await status("https://r1.googlevideo.com/x") == 200)
+        #expect(await status("https://r1.googlevideo.com/x", secret: "guess") == 404)
+        #expect(await status("https://example.com/x") == 404)
+        #expect(await status("https://evilgooglevideo.com/x") == 404)
+        #expect(await status("http://r1.googlevideo.com/x") == 404)
+        #expect(await relay.respond(toHead: "nonsense").status == 400)
+        #expect(await relay.respond(toHead: "POST / HTTP/1.1").status == 405)
+    }
+}
+
+// MARK: - Session
+
+/// A Cast device that starts the asked-for app and leaves the rest to the test.
+private actor FakeDevice: CastChannel {
+    private(set) var log: [String] = []
+    private var continuation: AsyncStream<CastMessage>.Continuation?
+    private let launches: Bool
+    private var waiters: [(entry: String, continuation: CheckedContinuation<Void, Never>)] = []
+
+    init(launches: Bool = true) { self.launches = launches }
+
+    func open() -> AsyncStream<CastMessage> {
+        let (stream, continuation) = AsyncStream<CastMessage>.makeStream()
+        self.continuation = continuation
+        return stream
+    }
+
+    func localHost() -> String? { "10.0.0.2" }
+
+    func close() {
+        log.append("close")
+        continuation?.finish()
+    }
+
+    func send(_ message: CastMessage) {
+        let payload = message.payload
+        let entry = "\(message.destination) \(message.type)"
+        log.append(entry)
+        waiters.removeAll { waiter in
+            guard waiter.entry == entry else { return false }
+            waiter.continuation.resume()
+            return true
+        }
+        switch message.type {
+        case "GET_STATUS" where message.namespace == Namespace.receiver:
+            receive(Namespace.receiver, ["type": "RECEIVER_STATUS", "status": [:] as [String: Any]])
+        case "LAUNCH":
+            guard launches, let id = payload["appId"] as? String else {
+                return receive(Namespace.receiver, ["type": "LAUNCH_ERROR"])
+            }
+            receive(
+                Namespace.receiver,
+                [
+                    "type": "RECEIVER_STATUS",
+                    "status": [
+                        "applications": [["appId": id, "sessionId": "s", "transportId": "app"]],
+                        "volume": ["level": 0.4],
+                    ] as [String: Any],
+                ])
+        case "getMdxSessionStatus":
+            receive(Namespace.youTube, ["type": "mdxSessionStatus", "data": ["screenId": "screen"]])
+        default: break
+        }
+    }
+
+    func receive(_ namespace: String, _ payload: [String: Any]) {
+        var message = CastMessage(to: CastMessage.senderID, namespace, payload)
+        message.source = "app"
+        continuation?.yield(message)
+    }
+
+    func receiveMedia(
+        _ type: String, request: Int = 0, session: Int = 1, state: String = "PLAYING", at time: Double = 0
+    ) {
+        receive(
+            Namespace.media,
+            [
+                "type": type, "requestId": request,
+                "status": [
+                    [
+                        "mediaSessionId": session, "playerState": state, "currentTime": time,
+                        "idleReason": state == "IDLE" ? "ERROR" : "", "media": ["duration": 100],
+                    ] as [String: Any]
+                ],
+            ])
+    }
+
+    func waitFor(_ entry: String) async {
+        guard !log.contains(entry) else { return }
+        await withCheckedContinuation { waiters.append((entry, $0)) }
+    }
+}
+
+private struct FakeSource: CastStreamSource, CastMediaServer {
+    func stream(for videoId: String) throws -> CastStream {
+        guard videoId != "bad", let url = URL(string: "https://manifest.googlevideo.com/\(videoId)") else {
+            throw CastError.noPlayableStream
+        }
+        return CastStream(title: videoId, artworkURL: nil, isLive: false, playlistURL: url, userAgent: "UA")
+    }
+
+    func serve(_ stream: CastStream, host: String) throws -> URL {
+        try #require(URL(string: "http://\(host)/\(stream.title)"))
+    }
+
+    func stop() {}
+}
+
+@Suite("Cast session")
+struct CastSessionTests {
+
+    private func makeSession(_ device: FakeDevice) -> CastSession {
+        CastSession(channel: device, source: FakeSource(), server: FakeSource(), sleep: never)
+    }
+
+    @Test("Starts the player, loads a video, and controls it")
+    func plays() async throws {
+        let device = FakeDevice()
+        let session = makeSession(device)
+        try await session.connect()
+        var events = session.events.makeAsyncIterator()
+        #expect(await events.next() == .volume(40))
+
+        await session.send(.pause)  // Nothing to pause yet.
+        await session.send(.load(videoId: "v", position: 5))
+        // The first request was LAUNCH, so LOAD is the second. Status 9 is about something older.
+        await device.receiveMedia("MEDIA_STATUS", session: 9, at: 77)
+        await device.receiveMedia("MEDIA_STATUS", request: 2, at: 5)
+        #expect(
+            await events.next() == .status(RemoteStatus(videoId: "v", state: .playing, position: 5, duration: 100)))
+        await session.send(.pause)
+        await session.send(.stop)
+        #expect(
+            await device.log == [
+                "receiver-0 CONNECT", "receiver-0 LAUNCH", "app CONNECT", "app LOAD", "app PAUSE", "receiver-0 STOP",
+            ])
+
+        await session.disconnect()
+        #expect(await events.next() == .disconnected)
+        #expect(await events.next() == nil)
+    }
+
+    @Test("Reports videos that can't be found or played, and stays connected")
+    func reportsLoadFailures() async throws {
+        let device = FakeDevice()
+        let session = makeSession(device)
+        try await session.connect()
+        var events = session.events.makeAsyncIterator()
+        _ = await events.next()
+
+        await session.send(.load(videoId: "bad", position: 0))
+        #expect(await events.next() == .loadFailed)
+        await session.send(.load(videoId: "v", position: 0))
+        await device.receive(Namespace.media, ["type": "LOAD_FAILED", "requestId": 2])
+        #expect(await events.next() == .loadFailed)
+        await session.send(.load(videoId: "w", position: 0))
+        await device.receiveMedia("MEDIA_STATUS", request: 3, session: 2, state: "IDLE")
+        #expect(await events.next() == .loadFailed)
+        await session.disconnect()
+    }
+
+    @Test("Ends when another app takes over the device")
+    func endsWhenReplaced() async throws {
+        let device = FakeDevice()
+        let session = makeSession(device)
+        try await session.connect()
+        await device.receive(Namespace.receiver, ["type": "RECEIVER_STATUS", "status": [:] as [String: Any]])
+        let events = await session.events.reduce(into: []) { $0.append($1) }
+        #expect(events == [.volume(40), .disconnected])
+    }
+
+    @Test("Gives up when the app doesn't start")
+    func launchFails() async {
+        await #expect(throws: CastError.launchFailed) { try await makeSession(FakeDevice(launches: false)).connect() }
+    }
+
+    @Test("Notices a device that went silent")
+    func noticesSilence() async throws {
+        let device = FakeDevice()
+        let session = CastSession(channel: device, source: FakeSource(), server: FakeSource()) { duration in
+            // Only heartbeats pass quickly.
+            if duration == CastSession.launchTimeout { try await never(duration) }
+        }
+        try await session.connect()
+        let events = await session.events.reduce(into: []) { $0.append($1) }
+        #expect(events.last == .disconnected)
+        #expect(await device.log.filter { $0 == "receiver-0 PING" }.count == CastSession.maxMissedHeartbeats)
+    }
+
+    @Test("Answers heartbeats")
+    func answersPing() async throws {
+        let device = FakeDevice()
+        let session = makeSession(device)
+        try await session.connect()
+        await device.receive(Namespace.heartbeat, ["type": "PING"])
+        await device.waitFor("app PONG")
+        await session.disconnect()
+    }
+
+    @Test("Starts the YouTube app and reads its screen ID")
+    func readsScreenID() async throws {
+        let device = FakeDevice()
+        #expect(try await CastScreenIDReader.screenID(over: device, sleep: never) == "screen")
+        #expect(
+            await device.log == [
+                "receiver-0 CONNECT", "receiver-0 GET_STATUS", "receiver-0 LAUNCH", "app CONNECT",
+                "app getMdxSessionStatus", "close",
+            ])
+        await #expect(throws: CastError.launchFailed) {
+            try await CastScreenIDReader.screenID(over: FakeDevice(launches: false), sleep: never)
+        }
+        await #expect(throws: CastError.timedOut) {
+            try await CastScreenIDReader.screenID(over: FakeDevice(), sleep: { _ in })
+        }
+    }
+}

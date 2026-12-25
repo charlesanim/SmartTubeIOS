@@ -279,7 +279,7 @@ struct RemotePlaybackControllerTests {
     func controls() async {
         let controller = makeController()
         let session = FakeSession()
-        #expect(await controller.connect(session, name: "Den"))
+        #expect(await controller.connect(to: "Den") { session })
         #expect(controller.phase == .connected(to: "Den"))
 
         controller.load(video, position: 5)
@@ -303,7 +303,7 @@ struct RemotePlaybackControllerTests {
     func derivesPosition() async {
         let controller = makeController()
         let session = FakeSession()
-        _ = await controller.connect(session, name: "Den")
+        _ = await controller.connect(to: "Den") { session }
         controller.load(video)
         session.continuation.yield(.status(RemoteStatus(videoId: "v", state: .playing, position: 50, duration: 100)))
         await waitUntil { controller.status?.state == .playing }
@@ -317,7 +317,7 @@ struct RemotePlaybackControllerTests {
     func tvMovesOn() async {
         let controller = makeController()
         let session = FakeSession()
-        _ = await controller.connect(session, name: "Den")
+        _ = await controller.connect(to: "Den") { session }
         controller.load(video)
         session.continuation.yield(.status(RemoteStatus(videoId: "w", state: .playing, position: 0, duration: nil)))
         await waitUntil { controller.video == nil }
@@ -327,16 +327,50 @@ struct RemotePlaybackControllerTests {
     @Test("Explains a failed connection and a lost one")
     func reportsProblems() async {
         let controller = makeController()
-        #expect(await !controller.connect(FakeSession(fails: true), name: "Den"))
+        #expect(await !controller.connect(to: "Den") { FakeSession(fails: true) })
         #expect(controller.phase == .disconnected)
         #expect(controller.message != nil)
 
         let session = FakeSession()
-        #expect(await controller.connect(session, name: "Den"))
+        #expect(await controller.connect(to: "Den") { session })
         #expect(controller.message == nil)
         session.continuation.yield(.disconnected)
         await waitUntil { controller.phase == .disconnected }
         #expect(controller.message == "Disconnected from Den.")
+    }
+
+    @Test("Offers the TV's YouTube app for a video that failed")
+    func offersYouTubeApp() async {
+        let controller = makeController()
+        let direct = FakeSession()
+        let youTube = FakeSession()
+        let connected = await controller.connect(
+            to: "Den", youTubeApp: { await controller.connect(to: "Den") { youTube } }, makeSession: { direct })
+        #expect(connected)
+        controller.load(video, position: 7)
+        direct.continuation.yield(.loadFailed)
+        await waitUntil { controller.failedVideo != nil }
+        #expect(controller.isConnected)
+        #expect(controller.message != nil)
+
+        await controller.playFailedVideoInYouTubeApp()
+        await controller.lastSend?.value
+        #expect(await youTube.commands == [.load(videoId: "v", position: 7)])
+        #expect(controller.failedVideo == nil)
+        #expect(controller.message == nil)
+    }
+
+    @Test("Cancelling an attempt keeps it from connecting later")
+    func cancels() async {
+        let controller = makeController()
+        let session = FakeSession()
+        let connected = await controller.connect(to: "Den") {
+            await controller.disconnect()
+            return session
+        }
+        #expect(!connected)
+        #expect(controller.phase == .disconnected)
+        #expect(controller.message == nil)
     }
 
     @Test("Linked TVs are remembered once each, until forgotten")

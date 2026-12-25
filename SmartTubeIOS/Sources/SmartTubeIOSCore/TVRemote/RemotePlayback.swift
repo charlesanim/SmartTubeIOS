@@ -38,6 +38,8 @@ public struct RemoteStatus: Sendable, Equatable {
 public enum RemoteEvent: Sendable, Equatable {
     case status(RemoteStatus)
     case volume(Int)
+    /// The screen can't play the video it was sent. The connection is still good.
+    case loadFailed
     /// The connection is gone for good. No event follows it.
     case disconnected
 }
