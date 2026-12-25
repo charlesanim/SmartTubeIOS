@@ -383,6 +383,8 @@ public final class PlaybackViewModel {
     /// Phase 2 background work: nextInfo, endCards, trackingURLs, neighbour prefetch.
     /// Cancelled at the start of every new load() and in stop().
     var phase2Task: Task<Void, Never>?
+    /// What loadAsync gathered for Phase 2, for whichever client ends up playing the video.
+    var phase2Input: Phase2Input?
     /// Background prefetch task: either fetches AndroidVR playerInfo (muxed fallback)
     /// or pre-warms AVAssetTrack arrays for the user's preferred quality tier.
     /// Cancelled on every new video load.
