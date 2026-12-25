@@ -299,7 +299,10 @@ private actor FakeSession: RemotePlaybackSession {
         commands.append(command)
         return !losesCommands
     }
-    func disconnect() { continuation.finish() }
+    func disconnect() {
+        continuation.yield(.disconnected)
+        continuation.finish()
+    }
 }
 
 @MainActor
@@ -450,7 +453,7 @@ struct RemotePlaybackControllerTests {
         let controller = makeController()
         #expect(await !controller.connect(to: "Den") { FakeSession(fails: true) })
         #expect(controller.phase == .disconnected)
-        #expect(controller.message != nil)
+        #expect(controller.message == "Den is no longer linked. Link it again with a new code.")
 
         let session = FakeSession()
         #expect(await controller.connect(to: "Den") { session })

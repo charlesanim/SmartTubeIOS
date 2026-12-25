@@ -169,7 +169,8 @@ struct CastReceiverStatus {
             return App(sessionID: entry["sessionId"] as? String ?? "", transportID: transportID)
         }
         let level = ((status["volume"] as? [String: Any])?["level"] as? NSNumber)?.doubleValue
-        volume = level.map { Int(($0 * 100).rounded()) }
+        // Anyone on the network could have sent this, and converting a huge number would crash.
+        volume = level.flatMap { (0...1).contains($0) ? Int(($0 * 100).rounded()) : nil }
     }
 }
 

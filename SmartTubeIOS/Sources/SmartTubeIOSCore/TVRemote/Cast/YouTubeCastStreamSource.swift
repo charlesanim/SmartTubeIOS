@@ -8,24 +8,23 @@ public struct YouTubeCastStreamSource: CastStreamSource {
         self.api = api
     }
 
-    public func stream(for videoId: String) async throws -> CastStream {
-        if let info = try? await api.fetchPlayerInfoVisionOS(videoId: videoId),
-            let stream = Self.stream(from: info, userAgent: InnerTubeClients.VisionOS.userAgent)
-        {
-            return stream
-        }
-        let info = try await api.fetchPlayerInfoWebSafari(videoId: videoId)
-        guard let stream = Self.stream(from: info, userAgent: InnerTubeClients.WebSafari.userAgent) else {
-            throw CastError.noPlayableStream
-        }
-        return stream
+    public func streams(for videoId: String) -> [@Sendable () async throws -> CastStream] {
+        [
+            { [api] in
+                let info = try await api.fetchPlayerInfoVisionOS(videoId: videoId)
+                return try Self.stream(from: info, userAgent: InnerTubeClients.VisionOS.userAgent)
+            },
+            { [api] in
+                let info = try await api.fetchPlayerInfoWebSafari(videoId: videoId)
+                return try Self.stream(from: info, userAgent: InnerTubeClients.WebSafari.userAgent)
+            },
+        ]
     }
 
-    private static func stream(from info: PlayerInfo, userAgent: String) -> CastStream? {
-        info.hlsURL.map {
-            CastStream(
-                title: info.video.title, artworkURL: info.video.thumbnailURL, isLive: info.isLiveNow,
-                playlistURL: $0, userAgent: userAgent)
-        }
+    private static func stream(from info: PlayerInfo, userAgent: String) throws -> CastStream {
+        guard let url = info.hlsURL else { throw CastError.noPlayableStream }
+        return CastStream(
+            title: info.video.title, artworkURL: info.video.thumbnailURL, isLive: info.isLiveNow,
+            playlistURL: url, userAgent: userAgent)
     }
 }

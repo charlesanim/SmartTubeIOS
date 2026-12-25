@@ -37,6 +37,8 @@ actor CastHTTPServer: CastMediaServer {
 
     func serve(_ stream: CastStream, host: String) async throws -> URL {
         let port = try await startedPort()
+        // First makes sure that there is something to play, and so a reason to stay awake.
+        let url = try await relay.open(stream, host: "\(host):\(port)")
         if keepAwake == nil {
             let new = await BackgroundKeepAlive()
             // stop() may have run in the meantime, and found nothing to stop.
@@ -46,7 +48,7 @@ actor CastHTTPServer: CastMediaServer {
             }
             keepAwake = new
         }
-        return try await relay.open(stream, host: "\(host):\(port)")
+        return url
     }
 
     func stop() async {

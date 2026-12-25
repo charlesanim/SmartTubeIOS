@@ -160,12 +160,14 @@ public final class RemotePlaybackController {
             try await session.connect()
         } catch {
             remoteLog.error("connect failed: \(error.logDescription, privacy: .public)")
+            // Comes before the disconnect, whose event would replace the message.
+            if attempt == current {
+                reset()
+                message =
+                    error as? LoungeError == .notPaired
+                    ? "\(name) is no longer linked. Link it again with a new code." : "Couldn't connect to \(name)."
+            }
             await new?.disconnect()
-            guard attempt == current else { return false }
-            reset()
-            message =
-                error as? LoungeError == .notPaired
-                ? "\(name) is no longer linked. Link it again with a new code." : "Couldn't connect to \(name)."
             return false
         }
         guard attempt == current else {

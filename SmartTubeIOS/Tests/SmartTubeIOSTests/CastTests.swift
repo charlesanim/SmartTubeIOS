@@ -298,7 +298,13 @@ private actor SilentDevice: CastChannel {
 }
 
 private struct FakeSource: CastStreamSource, CastMediaServer {
-    func stream(for videoId: String) throws -> CastStream {
+    func streams(for videoId: String) -> [@Sendable () async throws -> CastStream] {
+        // The server refuses the first one of "second".
+        let titles = videoId == "second" ? ["refused", videoId] : [videoId]
+        return titles.map { title in { try stream(title) } }
+    }
+
+    private func stream(_ videoId: String) throws -> CastStream {
         guard videoId != "bad", let url = URL(string: "https://manifest.googlevideo.com/\(videoId)") else {
             throw CastError.noPlayableStream
         }
@@ -306,7 +312,8 @@ private struct FakeSource: CastStreamSource, CastMediaServer {
     }
 
     func serve(_ stream: CastStream, host: String) throws -> URL {
-        try #require(URL(string: "http://\(host)/\(stream.title)"))
+        guard stream.title != "refused" else { throw CastError.noPlayableStream }
+        return try #require(URL(string: "http://\(host)/\(stream.title)"))
     }
 
     func stop() {}
@@ -363,6 +370,46 @@ struct CastSessionTests {
         await device.receiveMedia("MEDIA_STATUS", request: 3, session: 2, state: "IDLE")
         #expect(await events.next() == .loadFailed(videoId: "w"))
         await session.disconnect()
+    }
+
+    @Test("Tries the next stream when the first one isn't playable")
+    func triesNextStream() async throws {
+        let device = FakeDevice()
+        let session = makeSession(device)
+        try await session.connect()
+        #expect(await session.send(.load(videoId: "second", position: 0)))
+        #expect(await device.log.last == "app LOAD")
+        #expect(await !session.send(.load(videoId: "bad", position: 0)))
+        await session.disconnect()
+    }
+
+    @Test("A video that never starts counts as failed, and is stopped if it starts after all")
+    func loadTimesOut() async throws {
+        let device = FakeDevice()
+        let session = CastSession(channel: device, source: FakeSource(), server: FakeSource()) { duration in
+            if duration != CastSession.loadTimeout { try await never(duration) }
+        }
+        try await session.connect()
+        var events = session.events.makeAsyncIterator()
+        _ = await events.next()
+        await session.send(.load(videoId: "v", position: 0))
+        #expect(await events.next() == .loadFailed(videoId: "v"))
+        await device.receiveMedia("MEDIA_STATUS", request: 2)
+        await device.waitFor("app STOP")
+        await session.disconnect()
+    }
+
+    @Test("Ignores a volume that makes no sense")
+    func ignoresInvalidVolume() {
+        func volume(_ level: Double) -> Int? {
+            CastReceiverStatus(
+                CastMessage(
+                    Namespace.receiver, ["type": "RECEIVER_STATUS", "status": ["volume": ["level": level]]]),
+                appID: "")?.volume
+        }
+        #expect(volume(0.5) == 50)
+        #expect(volume(1e100) == nil)
+        #expect(volume(-1) == nil)
     }
 
     @Test("Commands given while a video loads take effect once it has")
