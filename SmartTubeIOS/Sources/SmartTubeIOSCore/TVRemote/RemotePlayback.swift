@@ -45,12 +45,14 @@ public enum RemoteEvent: Sendable, Equatable {
     case disconnected
 }
 
-public protocol RemotePlaybackSession: Sendable {
+public protocol RemotePlaybackSession: AnyObject, Sendable {
     /// Finishes when the session ends.
     var events: AsyncStream<RemoteEvent> { get }
     func connect() async throws
     /// Commands run in the order they are sent. One that can't be delivered is dropped.
-    func send(_ command: RemoteCommand) async
+    /// Returns whether it was delivered.
+    @discardableResult
+    func send(_ command: RemoteCommand) async -> Bool
     func disconnect() async
 }
 

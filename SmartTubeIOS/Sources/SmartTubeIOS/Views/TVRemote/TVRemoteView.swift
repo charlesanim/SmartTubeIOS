@@ -6,7 +6,8 @@ import SwiftUI
 
 /// The video on the phone's player, ready to continue on a TV.
 struct TVHandoff {
-    let video: Video
+    /// Asked for when the TV is ready, since the phone may have moved on to the next video.
+    let video: @MainActor () -> Video
     let position: @MainActor () -> TimeInterval
     /// Silences the phone at once; the player itself closes when the sheet is gone.
     let pausePhone: @MainActor () -> Void
@@ -20,6 +21,9 @@ struct TVRemoteView: View {
 
     @Environment(PlayerStateStore.self) private var playerState
     @Environment(\.dismiss) private var dismiss
+    /// Connecting or linking. Ends with the sheet, or it would take over the phone's video later.
+    @State private var work: Task<Void, Never>?
+    @State private var isLinking = false
 
     private var remote: RemotePlaybackController { playerState.remote }
 
@@ -39,9 +43,12 @@ struct TVRemoteView: View {
                 switch remote.phase {
                 case .disconnected:
                     CastPickerSection(
+                        isLinking: isLinking,
                         onPick: { device in connect { await remote.connect(to: device) } },
                         onPickYouTubeApp: { device in connect { await remote.connectToYouTubeApp(on: device) } })
-                    TVPickerSections(onPick: { tv in connect { await remote.connect(to: tv) } })
+                    TVPickerSections(
+                        isLinking: isLinking, onLink: link,
+                        onPick: { tv in connect { await remote.connect(to: tv) } })
                 case .connecting(let name):
                     HStack {
                         Text("Connecting to \(name)…")
@@ -50,8 +57,8 @@ struct TVRemoteView: View {
                     }
                     Button("Cancel", role: .cancel) { remote.disconnect() }
                 case .connected(let name):
-                    if let handoff, remote.video?.id != handoff.video.id {
-                        Button("Play “\(handoff.video.title)” on \(name)") { send(handoff) }
+                    if let handoff, case let video = handoff.video(), remote.video?.id != video.id {
+                        Button("Play “\(video.title)” on \(name)") { work = Task { await send(handoff) } }
                             .accessibilityIdentifier(AccessibilityID.TVRemote.handOffButton)
                     }
                     TVControlsSections(remote: remote, screenName: name)
@@ -66,20 +73,37 @@ struct TVRemoteView: View {
                 }
             }
         }
-    }
-
-    private func connect(_ attempt: @escaping @MainActor () async -> Bool) {
-        Task {
-            guard await attempt(), let handoff else { return }
-            send(handoff)
+        .onDisappear {
+            if case .connecting = remote.phase { remote.disconnect() }
+            work?.cancel()
         }
     }
 
-    private func send(_ handoff: TVHandoff) {
-        let position = handoff.position()
+    private func connect(_ attempt: @escaping @MainActor () async -> Bool) {
+        work = Task { await connectAndSend(attempt) }
+    }
+
+    private func link(code: String) {
+        isLinking = true
+        remote.message = nil
+        work = Task {
+            let tv = await remote.pair(code: code)
+            isLinking = false
+            guard let tv, !Task.isCancelled else { return }
+            await connectAndSend { await remote.connect(to: tv) }
+        }
+    }
+
+    private func connectAndSend(_ attempt: @MainActor () async -> Bool) async {
+        guard await attempt(), !Task.isCancelled, let handoff else { return }
+        await send(handoff)
+    }
+
+    /// If the TV doesn't get the video, the sheet stays open and the phone's player stays paused behind it.
+    private func send(_ handoff: TVHandoff) async {
+        let (video, position) = (handoff.video(), handoff.position())
         handoff.pausePhone()
-        remote.load(handoff.video, position: position)
-        dismiss()
+        if await remote.handOver(video, position: position) { dismiss() }
     }
 }
 
@@ -87,6 +111,7 @@ struct TVRemoteView: View {
 
 /// The Chromecasts and TVs with Google Cast on this Wi-Fi.
 private struct CastPickerSection: View {
+    let isLinking: Bool
     let onPick: (CastDevice) -> Void
     let onPickYouTubeApp: (CastDevice) -> Void
 
@@ -113,6 +138,7 @@ private struct CastPickerSection: View {
                 }
                 // Without a style of their own, all buttons in a form row fire together.
                 .buttonStyle(.borderless)
+                .disabled(isLinking)
             }
             if browser.isDenied {
                 Text(
@@ -141,11 +167,12 @@ private struct CastPickerSection: View {
 
 /// The linked TVs, and the form to link another one with the code it shows.
 private struct TVPickerSections: View {
+    let isLinking: Bool
+    let onLink: (String) -> Void
     let onPick: (PairedTV) -> Void
 
     @Environment(PlayerStateStore.self) private var playerState
     @State private var code = ""
-    @State private var isLinking = false
 
     var body: some View {
         let remote = playerState.remote
@@ -157,6 +184,7 @@ private struct TVPickerSections: View {
                     } label: {
                         Label(tv.name, systemImage: AppSymbol.tv)
                     }
+                    .disabled(isLinking)
                     .accessibilityIdentifier(AccessibilityID.TVRemote.tv(named: tv.name))
                 }
                 .onDelete { offsets in
@@ -170,7 +198,7 @@ private struct TVPickerSections: View {
                 .textContentType(.oneTimeCode)
                 .accessibilityIdentifier(AccessibilityID.TVRemote.codeField)
             Button {
-                link()
+                onLink(code)
             } label: {
                 HStack {
                     Text("Link TV")
@@ -189,18 +217,6 @@ private struct TVPickerSections: View {
                 "On the TV, open YouTube, then Settings → Link with TV code. In SmartTube it's Settings → Remote control. "
                     + "The YouTube app on the TV shows its usual ads; SmartTube doesn't."
             )
-        }
-    }
-
-    private func link() {
-        isLinking = true
-        playerState.remote.message = nil
-        Task {
-            let tv = await playerState.remote.pair(code: code)
-            isLinking = false
-            guard let tv else { return }
-            code = ""
-            onPick(tv)
         }
     }
 }
@@ -394,7 +410,7 @@ extension View {
         closePlayer: @escaping @MainActor () -> Void
     ) -> some View {
         sheet(isPresented: isPresented) {
-            if remote.video?.id == handoff.video.id { closePlayer() }
+            if remote.hasTakenOver, remote.video?.id == handoff.video().id { closePlayer() }
         } content: {
             TVRemoteView(handoff: handoff)
         }

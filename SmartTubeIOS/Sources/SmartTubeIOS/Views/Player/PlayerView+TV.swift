@@ -27,7 +27,7 @@ extension PlayerView {
     var tvHandoff: TVHandoff {
         TVHandoff(
             // Auto-advance changes the video under the view, so ask the view model first.
-            video: vm.playerInfo?.video ?? playerState.currentVideo ?? video,
+            video: { vm.playerInfo?.video ?? playerState.currentVideo ?? video },
             position: { vm.currentTime },
             pausePhone: { if vm.isPlaying { vm.togglePlayPause() } }
         )

@@ -116,11 +116,12 @@ public actor CastSession: RemotePlaybackSession {
         tasks.append(Task { await self.keepAlive() })
     }
 
-    public func send(_ command: RemoteCommand) async {
-        guard !isEnded else { return }
+    @discardableResult
+    public func send(_ command: RemoteCommand) async -> Bool {
+        guard !isEnded else { return false }
         do {
             switch command {
-            case .load(let videoId, let position): await load(videoId, position: position)
+            case .load(let videoId, let position): return await load(videoId, position: position)
             case .play: try await control(["type": "PLAY"])
             case .pause: try await control(["type": "PAUSE"])
             case .seek(let position): try await control(["type": "SEEK", "currentTime": position])
@@ -128,11 +129,13 @@ public actor CastSession: RemotePlaybackSession {
                 try await post(
                     CastMessage.Namespace.receiver, ["type": "SET_VOLUME", "volume": ["level": Double(volume) / 100]])
             case .stop:
-                guard let app else { return }
+                guard let app else { return true }
                 try await post(CastMessage.Namespace.receiver, ["type": "STOP", "sessionId": app.sessionID])
             }
+            return true
         } catch {
             castLog.error("command dropped: \(error.logDescription, privacy: .public)")
+            return false
         }
     }
 
@@ -140,7 +143,7 @@ public actor CastSession: RemotePlaybackSession {
 
     // MARK: - Commands
 
-    private func load(_ videoId: String, position: TimeInterval) async {
+    private func load(_ videoId: String, position: TimeInterval) async -> Bool {
         await stopCurrentVideo()
         self.videoId = videoId
         do {
@@ -161,9 +164,11 @@ public actor CastSession: RemotePlaybackSession {
             if !stream.isLive { request["currentTime"] = position }
             pendingLoadID = requestID + 1
             try await post(CastMessage.Namespace.media, request, to: app.transportID)
+            return true
         } catch {
             castLog.error("load failed: \(error.logDescription, privacy: .public)")
             reportLoadFailure()
+            return false
         }
     }
 

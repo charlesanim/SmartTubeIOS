@@ -61,7 +61,8 @@ public actor LoungeSession: RemotePlaybackSession {
         try await bind()
     }
 
-    public func send(_ command: RemoteCommand) async {
+    @discardableResult
+    public func send(_ command: RemoteCommand) async -> Bool {
         await inOrder { await self.deliver(command) }
     }
 
@@ -71,17 +72,19 @@ public actor LoungeSession: RemotePlaybackSession {
 
     // MARK: - Commands
 
-    private func deliver(_ command: RemoteCommand) async {
-        guard !isEnded else { return }
+    private func deliver(_ command: RemoteCommand) async -> Bool {
+        guard !isEnded else { return false }
         do {
             do {
                 try await post(command)
             } catch LoungeError.http(let status) where Self.isSessionError(status) {
-                guard await recover(from: status, generation: generation) else { return }
+                guard await recover(from: status, generation: generation) else { return false }
                 try await post(command)
             }
+            return true
         } catch {
             loungeLog.error("command dropped: \(error.logDescription, privacy: .public)")
+            return false
         }
     }
 
@@ -90,26 +93,30 @@ public actor LoungeSession: RemotePlaybackSession {
         requestId += 1
         let request = LoungeRequest.command(
             command, token: token, session: session, requestId: requestId, offset: commandOffset)
+        // Counts even if no answer arrives: the server may have run the command, and would
+        // skip the next one as a repeat if it had the same offset.
+        commandOffset += 1
         let status = try await pairing.transport.send(request).status
         guard (200..<300).contains(status) else { throw LoungeError.http(status) }
-        commandOffset += 1
     }
 
     /// Runs `work` after everything queued before it. Actors interleave at every `await`,
     /// which would let two commands swap places or a bind reset counters mid-command.
-    private func inOrder(_ work: @escaping @Sendable () async -> Void) async {
+    private func inOrder<Result: Sendable>(_ work: @escaping @Sendable () async -> Result) async -> Result {
         let previous = queue
         let task = Task {
             await previous?.value
-            await work()
+            return await work()
         }
-        queue = task
-        await task.value
+        queue = Task { _ = await task.value }
+        return await task.value
     }
 
     // MARK: - Session
 
     private func bind() async throws {
+        // Disconnected while the token was on its way.
+        guard !isEnded else { throw CancellationError() }
         listener?.cancel()
         requestId += 1
         let (data, status) = try await pairing.transport.send(

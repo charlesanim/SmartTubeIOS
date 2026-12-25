@@ -35,6 +35,13 @@ public final class RemotePlaybackController {
     private var statusDate = Date.distantPast
     /// Whether the screen has yet to report on the video that was loaded last.
     private var awaitsLoadedVideo = false
+    /// What the screen was playing when the last video was loaded. Its reports may be late.
+    private var replacedVideoId: String?
+    private var loadDate = Date.distantPast
+    /// How long reports about the replaced video are taken for late ones.
+    private static let lateReportInterval: TimeInterval = 10
+    /// The video that is on its way to the screen, until it was delivered or failed.
+    private var sendingVideoId: String?
     private var session: (any RemotePlaybackSession)?
     private var eventTask: Task<Void, Never>?
     /// Goes up when an attempt to connect starts or a connection ends, which makes older attempts void.
@@ -73,6 +80,9 @@ public final class RemotePlaybackController {
         }
     }
 
+    /// Whether the screen has received `video` and is starting or playing it.
+    public var hasTakenOver: Bool { video != nil && sendingVideoId == nil }
+
     public var isPlaying: Bool { status?.state == .playing || status?.state == .buffering }
 
     public func position(at date: Date = Date()) -> TimeInterval {
@@ -95,6 +105,7 @@ public final class RemotePlaybackController {
         } catch LoungeError.notPaired {
             message = "The TV didn't accept this code. Check it, or get a new one on the TV."
         } catch {
+            guard !Task.isCancelled else { return nil }
             remoteLog.error("pairing failed: \(error.logDescription, privacy: .public)")
             message = "Couldn't link the TV. Check your internet connection."
         }
@@ -140,7 +151,11 @@ public final class RemotePlaybackController {
             guard attempt == current else { return false }
             self.session = session
             eventTask = Task { [weak self] in
-                for await event in session.events { self?.handle(event) }
+                for await event in session.events {
+                    // An event can still arrive after `reset`, and isn't about the next connection.
+                    guard !Task.isCancelled else { return }
+                    self?.handle(event)
+                }
             }
             try await session.connect()
         } catch {
@@ -185,6 +200,7 @@ public final class RemotePlaybackController {
         youTubeAppConnection = nil
         failedVideo = nil
         awaitsLoadedVideo = false
+        sendingVideoId = nil
         eventTask?.cancel()
         eventTask = nil
         session = nil
@@ -197,6 +213,11 @@ public final class RemotePlaybackController {
     private func handle(_ event: RemoteEvent) {
         switch event {
         case .status(var new):
+            if awaitsLoadedVideo, let id = new.videoId, id == replacedVideoId, id != video?.id,
+                Date().timeIntervalSince(loadDate) < Self.lateReportInterval
+            {
+                return
+            }
             if new.videoId != nil { awaitsLoadedVideo = false }
             // Some updates leave the video or the duration out.
             let isSameVideo = new.videoId == nil || new.videoId == status?.videoId
@@ -209,15 +230,7 @@ public final class RemotePlaybackController {
         case .volume(let new):
             volume = new
         case .loadFailed(let videoId):
-            // The user may have picked another video in the meantime.
-            guard videoId == video?.id else { return }
-            // Playback can also fail halfway.
-            startPosition = position()
-            awaitsLoadedVideo = false
-            message = "Can't play “\(video?.title ?? "")” without ads on \(screenName ?? "")."
-            failedVideo = video
-            video = nil
-            status = nil
+            handleLoadFailure(videoId)
         case .nothingPlaying:
             // Also sent for the previous video while the one just loaded is on its way.
             guard !awaitsLoadedVideo else { return }
@@ -246,11 +259,14 @@ public final class RemotePlaybackController {
     // Each one updates the state right away; the screen confirms or corrects it later.
 
     public func load(_ video: Video, position: TimeInterval = 0) {
+        if !awaitsLoadedVideo { replacedVideoId = status?.videoId }
         self.video = video
         startPosition = position
         failedVideo = nil
-        awaitsLoadedVideo = true
         message = nil
+        awaitsLoadedVideo = true
+        loadDate = Date()
+        sendingVideoId = video.id
         set(RemoteStatus(videoId: video.id, state: .buffering, position: position, duration: video.duration))
         send(.load(videoId: video.id, position: position))
     }
@@ -260,6 +276,37 @@ public final class RemotePlaybackController {
         guard let failedVideo, let youTubeAppConnection else { return }
         let position = startPosition
         if await youTubeAppConnection() { load(failedVideo, position: position) }
+    }
+
+    /// Loads a video and waits until the screen has received it. Returns whether that worked.
+    public func handOver(_ video: Video, position: TimeInterval) async -> Bool {
+        load(video, position: position)
+        await lastSend?.value
+        return hasTakenOver && self.video?.id == video.id
+    }
+
+    private func finishSending(_ videoId: String, isDelivered: Bool) {
+        guard videoId == sendingVideoId else { return }
+        sendingVideoId = nil
+        if !isDelivered { handleLoadFailure(videoId) }
+    }
+
+    private func handleLoadFailure(_ videoId: String) {
+        // The user may have picked another video in the meantime.
+        guard videoId == video?.id else { return }
+        // Playback can also fail halfway.
+        startPosition = position()
+        awaitsLoadedVideo = false
+        sendingVideoId = nil
+        let (title, screen) = (video?.title ?? "", screenName ?? "")
+        if youTubeAppConnection == nil {
+            message = "Couldn't send “\(title)” to \(screen)."
+        } else {
+            message = "Can't play “\(title)” without ads on \(screen)."
+            failedVideo = video
+        }
+        video = nil
+        status = nil
     }
 
     public func togglePlayback() {
@@ -289,7 +336,10 @@ public final class RemotePlaybackController {
         let previous = lastSend
         lastSend = Task {
             await previous?.value
-            await session.send(command)
+            let isDelivered = await session.send(command)
+            if case .load(let videoId, _) = command, self.session === session {
+                finishSending(videoId, isDelivered: isDelivered)
+            }
         }
     }
 

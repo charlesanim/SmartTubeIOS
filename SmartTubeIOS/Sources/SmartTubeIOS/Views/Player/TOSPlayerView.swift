@@ -474,7 +474,7 @@ public struct TOSPlayerView: View {
             .playOnTVSheet(
                 isPresented: $showTVSheet, remote: playerState.remote,
                 handoff: TVHandoff(
-                    video: tosState.currentVideo ?? video, position: { vm.currentTime }, pausePhone: vm.pause),
+                    video: { tosState.currentVideo ?? video }, position: { vm.currentTime }, pausePhone: { vm.pause() }),
                 closePlayer: tosState.stop
             )
             #endif

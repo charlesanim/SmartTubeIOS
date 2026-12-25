@@ -98,7 +98,7 @@ private actor FakeTV: LoungeTransport {
         self.streamStatuses = streamStatuses
     }
 
-    func send(_ request: URLRequest) -> (data: Data, status: Int) {
+    func send(_ request: URLRequest) throws -> (data: Data, status: Int) {
         let url = request.url?.absoluteString ?? ""
         if url.contains("get_lounge_token_batch") {
             tokens += 1
@@ -116,6 +116,8 @@ private actor FakeTV: LoungeTransport {
             let offset = text.components(separatedBy: "ofs=").last?.components(separatedBy: "&").first ?? ""
             let sid = url.components(separatedBy: "SID=").last?.components(separatedBy: "&").first ?? ""
             log.append("\(name) ofs=\(offset) \(sid) -> \(status)")
+            // 0 stands for an answer that got lost.
+            if status == 0 { throw URLError(.timedOut) }
             return (Data(), status)
         }
         binds += 1
@@ -192,6 +194,27 @@ struct LoungeSessionTests {
         await session.disconnect()
     }
 
+    @Test("A command whose answer got lost keeps its number, so the next one isn't taken for a repeat")
+    func countsUnansweredCommands() async throws {
+        let tv = FakeTV(commandStatuses: [0])
+        let session = makeSession(tv)
+        try await session.connect()
+        #expect(await !session.send(.play))
+        #expect(await session.send(.pause))
+        let commands = await tv.log.filter { $0.contains("ofs=") }
+        #expect(commands == ["play ofs=0 sid1 -> 0", "pause ofs=1 sid1 -> 200"])
+        await session.disconnect()
+    }
+
+    @Test("Disconnecting before the token arrives doesn't open a session on the server")
+    func disconnectsBeforeBinding() async {
+        let tv = FakeTV()
+        let session = makeSession(tv)
+        await session.disconnect()
+        await #expect(throws: CancellationError.self) { try await session.connect() }
+        #expect(await tv.log == ["token"])
+    }
+
     @Test("A stale token is replaced first")
     func refreshesToken() async throws {
         let tv = FakeTV(commandStatuses: [401])
@@ -255,10 +278,12 @@ private actor FakeSession: RemotePlaybackSession {
     nonisolated let continuation: AsyncStream<RemoteEvent>.Continuation
     private let fails: Bool
     private let endsWhileConnecting: Bool
+    private let losesCommands: Bool
     private(set) var commands: [RemoteCommand] = []
 
-    init(fails: Bool = false, endsWhileConnecting: Bool = false) {
+    init(fails: Bool = false, endsWhileConnecting: Bool = false, losesCommands: Bool = false) {
         self.fails = fails
+        self.losesCommands = losesCommands
         self.endsWhileConnecting = endsWhileConnecting
         (events, continuation) = AsyncStream.makeStream()
     }
@@ -270,7 +295,10 @@ private actor FakeSession: RemotePlaybackSession {
         // Lets the controller handle the event first.
         for _ in 0..<100 { await Task.yield() }
     }
-    func send(_ command: RemoteCommand) { commands.append(command) }
+    func send(_ command: RemoteCommand) -> Bool {
+        commands.append(command)
+        return !losesCommands
+    }
     func disconnect() { continuation.finish() }
 }
 
@@ -345,6 +373,43 @@ struct RemotePlaybackControllerTests {
         await waitUntil { controller.status == nil }
         #expect(controller.video == nil)
         #expect(controller.isConnected)
+    }
+
+    @Test("A late report about the previous video doesn't replace the one just loaded")
+    func ignoresLateReports() async {
+        let controller = makeController()
+        let session = FakeSession()
+        _ = await controller.connect(to: "Den") { session }
+        let old = RemoteEvent.status(RemoteStatus(videoId: "old", state: .playing, position: 9, duration: nil))
+        session.continuation.yield(old)
+        await waitUntil { controller.status?.videoId == "old" }
+
+        controller.load(video)
+        session.continuation.yield(old)
+        session.continuation.yield(.volume(7))
+        await waitUntil { controller.volume == 7 }
+        #expect(controller.video == video)
+        #expect(controller.status?.videoId == "v")
+
+        // Once the TV has reported the new video, going back to the old one counts.
+        session.continuation.yield(.status(RemoteStatus(videoId: "v", state: .playing, position: 0, duration: nil)))
+        session.continuation.yield(old)
+        await waitUntil { controller.status?.videoId == "old" }
+        #expect(controller.video == nil)
+    }
+
+    @Test("A handover only counts once the TV has the video")
+    func handOver() async {
+        let controller = makeController()
+        _ = await controller.connect(to: "Den") { FakeSession(losesCommands: true) }
+        #expect(await !controller.handOver(video, position: 5))
+        #expect(!controller.hasTakenOver)
+        #expect(controller.message != nil)
+        #expect(controller.isConnected)
+
+        _ = await controller.connect(to: "Den") { FakeSession() }
+        #expect(await controller.handOver(video, position: 5))
+        #expect(controller.hasTakenOver)
     }
 
     @Test("A session that ends while connecting doesn't count as connected")
