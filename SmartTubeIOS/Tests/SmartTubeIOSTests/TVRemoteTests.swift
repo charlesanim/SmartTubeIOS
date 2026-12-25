@@ -141,10 +141,11 @@ private actor FakeTV: LoungeTransport {
     }
 
     /// Waits for the `count`th open event channel, then sends `json` over it.
-    func push(_ json: String, onStream count: Int = 1, thenClose: Bool = false) async {
+    func push(_ json: String, onStream count: Int = 1, thenClose: Bool = false, thenFail: Bool = false) async {
         while streams.count < count { await withCheckedContinuation { streamWaiters.append($0) } }
         frame(json).forEach { streams[count - 1].yield($0) }
         if thenClose { streams[count - 1].finish() }
+        if thenFail { streams[count - 1].finish(throwing: URLError(.networkConnectionLost)) }
     }
 }
 
@@ -251,6 +252,21 @@ struct LoungeSessionTests {
         let events = await session.events.reduce(into: []) { $0.append($1) }
         #expect(events == [.volume(40), .disconnected])
         #expect(await tv.log.filter { $0.hasPrefix("listen") }.count == LoungeSession.maxRetries + 1)
+    }
+
+    @Test("Interruptions between updates don't add up to a lost connection")
+    func survivesInterruptions() async throws {
+        let tv = FakeTV()
+        let session = makeSession(tv)
+        try await session.connect()
+        var events = session.events.makeAsyncIterator()
+        _ = await events.next()
+        for count in 1...(LoungeSession.maxRetries + 5) {
+            let message = #"[[\#(count + 2),["onVolumeChanged",{"volume":"\#(count)"}]]]"#
+            await tv.push(message, onStream: count, thenFail: true)
+            #expect(await events.next() == .volume(count))
+        }
+        await session.disconnect()
     }
 
     @Test("The TV can end the session")

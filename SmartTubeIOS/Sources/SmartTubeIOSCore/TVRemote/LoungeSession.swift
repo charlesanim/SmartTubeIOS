@@ -153,12 +153,11 @@ public actor LoungeSession: RemotePlaybackSession {
                     let messages = parser.append(byte)
                     guard !Task.isCancelled, generation == self.generation else { return }
                     messages.forEach(handle)
+                    // The channel works, even if the connection breaks off later.
+                    if lastIndex > before { retries = 0 }
                 }
                 // The server closes the channel from time to time, and expects a new request at once.
-                if lastIndex > before {
-                    retries = 0
-                    continue
-                }
+                if lastIndex > before { continue }
             } catch LoungeError.http(let status) where Self.isSessionError(status) {
                 await inOrder { _ = await self.recover(from: status, generation: generation) }
                 return
