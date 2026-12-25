@@ -65,11 +65,12 @@ enum TOSPlayerError: Equatable {
 /// to main actor via `Task { @MainActor in ... }`.
 @MainActor
 @Observable
-final class TOSPlayerViewModel: NSObject {
+final class TOSPlayerViewModel: NSObject, LocalPlayer {
 
     // MARK: - Public state
 
     var playerState: YTPlayerState = .unstarted
+    var isPlaying: Bool { playerState == .playing || playerState == .buffering }
     var currentTime: Double = 0
     var duration: Double = 0
     var isReady: Bool = false
@@ -720,8 +721,11 @@ final class TOSPlayerViewModel: NSObject {
         // Same .playback/.moviePlayback category PlaybackViewModel uses — more
         // correct than leaving the category unset, though confirmed (#283) this
         // alone does not make TOS audio survive backgrounding; see task-283.
+        CastAudio.register(self)
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            // Casting needs mixing, or its silent audio would interrupt other apps once this player closes.
+            try AVAudioSession.sharedInstance().setCategory(
+                .playback, mode: .moviePlayback, options: CastAudio.needsSession ? .mixWithOthers : [])
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
             tosLog.error("[audioSession] setCategory/setActive failed: \(error.localizedDescription, privacy: .public)")

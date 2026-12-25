@@ -24,7 +24,7 @@ private let shortsLog = Logger(subsystem: "com.void.smarttube.app", category: "S
 /// production regular-video player in exchange for some duplication.
 @MainActor
 @Observable
-final class ShortsEmbedPlayerViewModel: NSObject {
+final class ShortsEmbedPlayerViewModel: NSObject, LocalPlayer {
 
     // MARK: - Public state
 
@@ -355,6 +355,7 @@ final class ShortsEmbedPlayerViewModel: NSObject {
     /// duplicating the URL/HTML construction.
     private func startEmbed(videoId: String) {
         #if os(iOS)
+        CastAudio.register(self)
         do {
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {

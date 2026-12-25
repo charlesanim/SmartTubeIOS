@@ -1152,7 +1152,9 @@ extension PlaybackViewModel {
         isPlaying = false
         #if canImport(UIKit)
         do {
-            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            if !CastAudio.needsSession {
+                try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
         } catch {
             playerLog.error("AVAudioSession deactivation failed: \(error.localizedDescription)")
         }

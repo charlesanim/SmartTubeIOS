@@ -6,7 +6,8 @@ import Foundation
 // speaks its own wire protocol and exposes these types to RemotePlaybackController.
 
 public enum RemoteCommand: Sendable, Equatable {
-    case load(videoId: String, position: TimeInterval)
+    /// `id` tells loads apart, since the same video can be loaded twice.
+    case load(videoId: String, position: TimeInterval, id: Int = 0)
     case play
     case pause
     case seek(TimeInterval)
@@ -30,15 +31,20 @@ public struct RemoteStatus: Sendable, Equatable {
     public init(videoId: String? = nil, state: State, position: TimeInterval, duration: TimeInterval?) {
         self.videoId = videoId
         self.state = state
-        self.position = position
-        self.duration = duration
+        self.position = Self.valid(position) ?? 0
+        self.duration = duration.flatMap(Self.valid)
     }
+
+    /// Any device on the network can send these numbers. An absurd one would crash the time formatting.
+    private static func valid(_ time: TimeInterval) -> TimeInterval? { (0...1e10).contains(time) ? time : nil }
 }
 
 public enum RemoteEvent: Sendable, Equatable {
     case status(RemoteStatus)
     case nothingPlaying
     case volume(Int)
+    /// The screen can't play the video of the load with this ID. The connection is still good.
+    case loadFailed(id: Int)
     /// The connection is gone for good. No event follows it.
     case disconnected
 }
@@ -51,7 +57,14 @@ public protocol RemotePlaybackSession: AnyObject, Sendable {
     /// Returns whether it was delivered.
     @discardableResult
     func send(_ command: RemoteCommand) async -> Bool
+    /// Waits until the last video that was delivered has started or failed. Returns whether it started,
+    /// or true right away if the screen doesn't tell.
+    func waitForStart() async -> Bool
     func disconnect() async
+}
+
+extension RemotePlaybackSession {
+    public func waitForStart() -> Bool { true }
 }
 
 extension Error {

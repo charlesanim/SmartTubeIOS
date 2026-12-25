@@ -12,6 +12,15 @@ public func extractQuotedHLSAttribute(_ name: String, from line: String) -> Stri
     return String(afterQuote[afterQuote.startIndex..<end])
 }
 
+/// Decodes `YT-EXT-XTAGS`, a base64 protobuf that says, among other things, whether the audio is
+/// "original" or "dubbed-auto". Only good for searching: it isn't clean text.
+func decodedHLSAudioTags(in line: String) -> String? {
+    guard let xtags = extractQuotedHLSAttribute("YT-EXT-XTAGS", from: line),
+        let data = Data(base64Encoded: xtags + String(repeating: "=", count: (4 - xtags.count % 4) % 4))
+    else { return nil }
+    return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+}
+
 /// Parses dubbed-audio language tracks from a YouTube HLS master manifest.
 /// YouTube encodes dubbed languages in `#EXT-X-STREAM-INF` lines via a
 /// non-standard `YT-EXT-AUDIO-CONTENT-ID` attribute, rather than the standard
@@ -44,20 +53,8 @@ public func parseHLSAudioLanguages(from manifest: String) -> [AudioTrack] {
             langCode = contentID
         }
 
-        // Decode YT-EXT-XTAGS (base64 protobuf) to check for acont=original vs dubbed-auto.
-        let isOriginal: Bool
-        if let xtags = extractQuotedHLSAttribute("YT-EXT-XTAGS", from: trimmed),
-            let padded = { () -> Data? in
-                let s = xtags + String(repeating: "=", count: (4 - xtags.count % 4) % 4)
-                return Data(base64Encoded: s)
-            }(),
-            let decoded = String(data: padded, encoding: .utf8)
-                ?? String(data: padded, encoding: .isoLatin1)
-        {
-            isOriginal = decoded.contains("original") && !decoded.contains("dubbed")
-        } else {
-            isOriginal = false
-        }
+        let tags = decodedHLSAudioTags(in: trimmed) ?? ""
+        let isOriginal = tags.contains("original") && !tags.contains("dubbed")
 
         let name = Locale.current.localizedString(forLanguageCode: langCode) ?? langCode
         tracks.append(

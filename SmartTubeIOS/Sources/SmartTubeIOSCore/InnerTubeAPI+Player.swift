@@ -819,7 +819,8 @@ extension InnerTubeAPI {
         tubeLog.notice("parsePlayerInfo: endCards=\(endCards.count, privacy: .public)")
         return PlayerInfo(
             video: video, formats: formats, hlsURL: hlsURL, dashURL: dashURL, captionTracks: captionTracks,
-            trackingURLs: trackingURLs, endCards: endCards)
+            trackingURLs: trackingURLs, endCards: endCards,
+            isLiveNow: videoDetails?["isLive"] as? Bool == true || playabilityDict?["liveStreamability"] != nil)
     }
 
     // MARK: – End cards parser

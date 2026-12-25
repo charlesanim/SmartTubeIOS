@@ -153,6 +153,7 @@ enum AppSymbol {
     static let xmark = "xmark"
     static let pin = "pin.fill"
     static let xmarkCircle = "xmark.circle.fill"
+    static let moreCircle = "ellipsis.circle"
     static let share = "square.and.arrow.up"
     static let copyDoc = "doc.on.doc"
     static let download = "arrow.down.to.line"

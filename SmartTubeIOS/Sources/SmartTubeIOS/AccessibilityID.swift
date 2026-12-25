@@ -30,6 +30,7 @@ enum AccessibilityID {
 
     enum TVRemote {
         static let message = "tvRemote.message"
+        static let fallbackButton = "tvRemote.fallbackButton"
         static let handOffButton = "tvRemote.handOffButton"
         static let doneButton = "tvRemote.doneButton"
         static let codeField = "tvRemote.codeField"
@@ -39,6 +40,8 @@ enum AccessibilityID {
         static let positionSlider = "tvRemote.positionSlider"
         static let playPauseButton = "tvRemote.playPauseButton"
         static let miniBarButton = "tvMiniBar.openButton"
+
+        static func cast(named name: String) -> String { "tvRemote.cast.\(name)" }
 
         static func tv(named name: String) -> String { "tvRemote.tv.\(name)" }
     }

@@ -98,6 +98,8 @@ public struct PlayerInfo: Sendable {
     /// Empty when the iOS client is used for primary streaming — a fallback web-client
     /// fetch is performed in PlaybackViewModel when this is empty.
     public let endCards: [EndCard]
+    /// Whether the stream is live at the moment. `video.isLive` also covers recordings of past streams.
+    public var isLiveNow = false
 
     /// The best stream URL to hand to AVPlayer.
     /// Prefers HLS (works natively in AVPlayer on iOS, handles adaptive quality).
@@ -204,7 +206,8 @@ public struct PlayerInfo: Sendable {
             dashURL: append(dashURL),
             captionTracks: captionTracks,
             trackingURLs: trackingURLs,
-            endCards: endCards
+            endCards: endCards,
+            isLiveNow: isLiveNow
         )
     }
 
@@ -228,7 +231,8 @@ public struct PlayerInfo: Sendable {
             dashURL: nil,
             captionTracks: captionTracks,
             trackingURLs: trackingURLs,
-            endCards: endCards
+            endCards: endCards,
+            isLiveNow: isLiveNow
         )
     }
 }

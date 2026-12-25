@@ -26,6 +26,8 @@ struct TVRemoteView: View {
     /// Connecting or linking. Ends with the sheet, or it would take over the phone's video later.
     @State private var work: Task<Void, Never>?
     @State private var isLinking = false
+    /// Belongs to the sheet: the rows of a form come and go while it is open.
+    @State private var browser = CastBrowser()
 
     private var remote: RemotePlaybackController { playerState.remote }
 
@@ -36,9 +38,21 @@ struct TVRemoteView: View {
                     Label(message, systemImage: AppSymbol.warning)
                         .accessibilityIdentifier(AccessibilityID.TVRemote.message)
                 }
+                if remote.failedVideo != nil {
+                    Button("Play in the TV's YouTube App (shows ads)") {
+                        Task { await remote.playFailedVideoInYouTubeApp() }
+                    }
+                    .accessibilityIdentifier(AccessibilityID.TVRemote.fallbackButton)
+                }
                 switch remote.phase {
                 case .disconnected:
-                    TVPickerSections(isLinking: isLinking, onLink: link, onPick: connect)
+                    CastPickerSection(
+                        browser: browser, isLinking: isLinking,
+                        onPick: { device in connect { await remote.connect(to: device) } },
+                        onPickYouTubeApp: { device in connect { await remote.connectToYouTubeApp(on: device) } })
+                    TVPickerSections(
+                        isLinking: isLinking, onLink: link,
+                        onPick: { tv in connect { await remote.connect(to: tv) } })
                 case .connecting(let name):
                     HStack {
                         Text("Connecting to \(name)…")
@@ -63,15 +77,18 @@ struct TVRemoteView: View {
                 }
             }
         }
-        .onAppear { if remote.isConnected { remote.message = nil } }
+        .onChange(of: remote.phase == .disconnected, initial: true) { _, isPicking in
+            if isPicking { browser.start() } else { browser.stop() }
+        }
         .onDisappear {
+            browser.stop()
             if case .connecting = remote.phase { remote.disconnect() }
             work?.cancel()
         }
     }
 
-    private func connect(to tv: PairedTV) {
-        work = Task { await connectAndSend(to: tv) }
+    private func connect(_ attempt: @escaping @MainActor () async -> Bool) {
+        work = Task { await connectAndSend(attempt) }
     }
 
     private func link(code: String) {
@@ -81,12 +98,12 @@ struct TVRemoteView: View {
             let tv = await remote.pair(code: code)
             isLinking = false
             guard let tv, !Task.isCancelled else { return }
-            await connectAndSend(to: tv)
+            await connectAndSend { await remote.connect(to: tv) }
         }
     }
 
-    private func connectAndSend(to tv: PairedTV) async {
-        guard await remote.connect(to: tv), !Task.isCancelled, let handoff else { return }
+    private func connectAndSend(_ attempt: @MainActor () async -> Bool) async {
+        guard await attempt(), !Task.isCancelled, let handoff else { return }
         await send(handoff)
     }
 
@@ -98,6 +115,59 @@ struct TVRemoteView: View {
         handoff.pausePhone()
         onHandOver(video.id)
         if await remote.handOver(video, position: position) { dismiss() }
+    }
+}
+
+// MARK: - CastPickerSection
+
+/// The Chromecasts and TVs with Google Cast on this Wi-Fi.
+private struct CastPickerSection: View {
+    let browser: CastBrowser
+    let isLinking: Bool
+    let onPick: (CastDevice) -> Void
+    let onPickYouTubeApp: (CastDevice) -> Void
+
+    var body: some View {
+        Section {
+            ForEach(browser.devices) { device in
+                HStack {
+                    Button {
+                        onPick(device)
+                    } label: {
+                        Label(device.name, systemImage: AppSymbol.tvMediabox)
+                    }
+                    .accessibilityIdentifier(AccessibilityID.TVRemote.cast(named: device.name))
+                    Spacer()
+                    Menu {
+                        Button("Play Without Ads") { onPick(device) }
+                        Button("Play in the TV's YouTube App (shows ads)") { onPickYouTubeApp(device) }
+                    } label: {
+                        Image(systemName: AppSymbol.moreCircle)
+                    }
+                    .accessibilityLabel("Options for \(device.name)")
+                }
+                // Without a style of their own, all buttons in a form row fire together.
+                .buttonStyle(.borderless)
+                .disabled(isLinking)
+            }
+            if browser.isDenied {
+                Text(
+                    "Allow SmartTube to use the local network in iPhone Settings → Privacy & Security → Local Network."
+                )
+            } else if browser.devices.isEmpty {
+                HStack {
+                    Text("Looking for Chromecasts…").foregroundStyle(.secondary)
+                    Spacer()
+                    ProgressView()
+                }
+            }
+        } header: {
+            Text("On this Wi-Fi")
+        } footer: {
+            Text(
+                "Videos play without ads and travel through this phone, so keep it on this Wi-Fi and don't close the app."
+            )
+        }
     }
 }
 
@@ -293,7 +363,7 @@ struct TVMiniBar: View {
                 HStack(spacing: 12) {
                     Image(systemName: AppSymbol.tv)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(remote.video?.title ?? "Connected")
+                        Text(remote.message ?? remote.video?.title ?? "Connected")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.primary)
                         Text(remote.screenName ?? "")
@@ -333,7 +403,7 @@ struct TVSettingsSection: View {
                 .accessibilityIdentifier(AccessibilityID.Settings.playOnTVButton)
                 .sheet(isPresented: $showTVs) { TVRemoteView() }
         } footer: {
-            Text("Link a TV with its code and use this app as the remote.")
+            Text("Play videos on a Chromecast, or on a TV linked with its code, and use this app as the remote.")
         }
     }
 }
