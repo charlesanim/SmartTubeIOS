@@ -148,9 +148,9 @@ public final class RemotePlaybackController {
     /// Stops the video on the screen, then disconnects.
     public func disconnect() {
         guard let session else { return }
+        let previous = lastSend
         reset()
         // Stop goes last, or a video that is still on its way would start after it.
-        let previous = lastSend
         lastSend = Task {
             await previous?.value
             await session.send(.stop)
@@ -159,6 +159,8 @@ public final class RemotePlaybackController {
     }
 
     private func reset() {
+        // Commands for the next TV don't wait for what the previous one was still doing.
+        lastSend = nil
         awaitsLoadedVideo = false
         pendingLoad = nil
         eventTask?.cancel()

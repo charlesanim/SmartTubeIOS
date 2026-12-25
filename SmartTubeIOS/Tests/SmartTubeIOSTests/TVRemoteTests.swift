@@ -442,6 +442,15 @@ struct RemotePlaybackControllerTests {
         #expect(controller.message != nil)
     }
 
+    @Test("Commands for another TV don't wait for the previous one's")
+    func separatesQueues() async {
+        let controller = makeController()
+        _ = await controller.connect(FakeSession(), name: "Den")
+        controller.load(video)
+        _ = await controller.connect(FakeSession(), name: "Attic")
+        #expect(controller.lastSend == nil)
+    }
+
     @Test("A session that ends while connecting doesn't count as connected")
     func endsWhileConnecting() async {
         let controller = makeController()
