@@ -39,7 +39,9 @@ public final class RemotePlaybackController {
     private var eventTask: Task<Void, Never>?
     /// Goes up when an attempt to connect starts or a connection ends, which makes older attempts void.
     private var attempt = 0
-    /// Where the last loaded video started.
+    /// Prepares the session of the current attempt, which can take a while.
+    private var preparation: Task<any RemotePlaybackSession, any Error>?
+    /// Where the last loaded video started, or how far it got if it failed.
     private var startPosition: TimeInterval = 0
     /// Connects to the YouTube app on the same screen, where there is that choice.
     private var youTubeAppConnection: (@MainActor () async -> Bool)?
@@ -118,7 +120,7 @@ public final class RemotePlaybackController {
     /// Replaces the current connection with the one from `makeSession`. Returns whether it worked.
     func connect(
         to name: String, youTubeApp: (@MainActor () async -> Bool)? = nil,
-        makeSession: @Sendable () async throws -> any RemotePlaybackSession
+        makeSession: @escaping @Sendable () async throws -> any RemotePlaybackSession
     ) async -> Bool {
         let previous = session
         reset()
@@ -127,9 +129,12 @@ public final class RemotePlaybackController {
         youTubeAppConnection = youTubeApp
         let current = attempt
         await previous?.disconnect()
+        guard attempt == current else { return false }
         var new: (any RemotePlaybackSession)?
         do {
-            let session = try await makeSession()
+            let preparation = Task { try await makeSession() }
+            self.preparation = preparation
+            let session = try await preparation.value
             new = session
             // The user may have cancelled or picked another screen in the meantime.
             guard attempt == current else { return false }
@@ -159,11 +164,11 @@ public final class RemotePlaybackController {
     /// Stops the video on the screen, then disconnects.
     public func disconnect() {
         let session = session
+        let previous = lastSend
         reset()
         message = nil
         guard let session else { return }
         // Stop goes last, or a video that is still on its way would start after it.
-        let previous = lastSend
         lastSend = Task {
             await previous?.value
             await session.send(.stop)
@@ -173,6 +178,10 @@ public final class RemotePlaybackController {
 
     private func reset() {
         attempt += 1
+        preparation?.cancel()
+        preparation = nil
+        // Commands for the next screen don't wait for what the previous one was still doing.
+        lastSend = nil
         youTubeAppConnection = nil
         failedVideo = nil
         awaitsLoadedVideo = false
@@ -199,7 +208,12 @@ public final class RemotePlaybackController {
             set(new)
         case .volume(let new):
             volume = new
-        case .loadFailed:
+        case .loadFailed(let videoId):
+            // The user may have picked another video in the meantime.
+            guard videoId == video?.id else { return }
+            // Playback can also fail halfway.
+            startPosition = position()
+            awaitsLoadedVideo = false
             message = "Can't play “\(video?.title ?? "")” without ads on \(screenName ?? "")."
             failedVideo = video
             video = nil

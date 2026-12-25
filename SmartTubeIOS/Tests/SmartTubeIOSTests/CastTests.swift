@@ -111,6 +111,54 @@ struct CastRelayTests {
         #expect(CastPlaylist.rewritten(onlyVP9, baseURL: base) { "\($0)\($1)" } == nil)
     }
 
+    @Test("Leaves out what the first Chromecasts can't decode")
+    func limitsLevelAndFrameRate() throws {
+        func plays(_ attributes: String) -> Bool {
+            let playlist = "#EXTM3U\n#EXT-X-STREAM-INF:\(attributes)\nhttps://a.googlevideo.com/x"
+            guard let base = URL(string: "https://a.googlevideo.com/") else { return false }
+            return CastPlaylist.rewritten(playlist, baseURL: base) { url, _ in url.path } != nil
+        }
+        #expect(plays(#"CODECS="mp4a.40.2,avc1.640028",RESOLUTION=1920x1080,FRAME-RATE=30"#))
+        #expect(plays(#"CODECS="avc1.4D4020,mp4a.40.2",RESOLUTION=1280x720,FRAME-RATE=60"#))
+        #expect(!plays(#"CODECS="avc1.64002A,mp4a.40.2",RESOLUTION=1920x1080,FRAME-RATE=30"#))
+        #expect(!plays(#"CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,FRAME-RATE=60"#))
+    }
+
+    @Test("Keeps the original audio of every group and makes it the default")
+    func keepsOriginalAudio() throws {
+        func rendition(_ group: String, _ name: String, _ tags: String, isDefault: Bool) -> String {
+            "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"\(group)\",NAME=\"\(name)\",DEFAULT=\(isDefault ? "YES" : "NO"),"
+                + "YT-EXT-XTAGS=\"\(Data(tags.utf8).base64EncodedString())\",URI=\"\(name)\""
+        }
+        let lines = [
+            "#EXTM3U",
+            rendition("a", "de", "acont dubbed-auto", isDefault: true),
+            rendition("a", "en", "acont original", isDefault: false),
+            rendition("b", "en2", "", isDefault: true),
+            rendition("b", "fr2", "", isDefault: false),
+            #"#EXT-X-STREAM-INF:CODECS="avc1.4D401E",AUDIO="a""#, "v",
+        ]
+        let base = try #require(URL(string: "https://a.googlevideo.com/"))
+        let playlist = try #require(
+            CastPlaylist.rewritten(lines.joined(separator: "\n"), baseURL: base) { url, _ in url.lastPathComponent })
+        let audio = playlist.split(separator: "\n").map(String.init).filter { $0.contains("TYPE=AUDIO") }
+        #expect(audio.map { extractQuotedHLSAttribute("NAME", from: $0) } == ["en", "en2"])
+        #expect(audio.allSatisfy { $0.contains("DEFAULT=YES") })
+    }
+
+    @Test("Adds the durations that YouTube leaves out, and keeps live playlists open")
+    func addsDurations() {
+        let bare = "#EXTM3U\nhttps://a/sq/7/len/5005/x\nhttps://a/sq/8/len/3000/x"
+        let segments = "#EXTINF:5.005000,\nhttps://a/sq/7/len/5005/x\n#EXTINF:3.000000,\nhttps://a/sq/8/len/3000/x"
+        let head = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-VERSION:3\n#EXT-X-MEDIA-SEQUENCE:"
+        #expect(addHLSSegmentDurations(to: bare) == "\(head)0\n\(segments)\n#EXT-X-ENDLIST")
+        #expect(addHLSSegmentDurations(to: bare, isLive: true) == "\(head)7\n\(segments)")
+
+        let complete = "#EXTM3U\n#EXTINF:5,\nx"
+        #expect(addHLSSegmentDurations(to: complete) == complete)
+        #expect(addHLSSegmentDurations(to: Self.variantPlaylist) == Self.variantPlaylist)
+    }
+
     @Test("The TV can follow the addresses down to a segment")
     func servesChain() async throws {
         let relay = Self.relay([
@@ -307,13 +355,53 @@ struct CastSessionTests {
         _ = await events.next()
 
         await session.send(.load(videoId: "bad", position: 0))
-        #expect(await events.next() == .loadFailed)
+        #expect(await events.next() == .loadFailed(videoId: "bad"))
         await session.send(.load(videoId: "v", position: 0))
         await device.receive(Namespace.media, ["type": "LOAD_FAILED", "requestId": 2])
-        #expect(await events.next() == .loadFailed)
+        #expect(await events.next() == .loadFailed(videoId: "v"))
         await session.send(.load(videoId: "w", position: 0))
         await device.receiveMedia("MEDIA_STATUS", request: 3, session: 2, state: "IDLE")
-        #expect(await events.next() == .loadFailed)
+        #expect(await events.next() == .loadFailed(videoId: "w"))
+        await session.disconnect()
+    }
+
+    @Test("Commands given while a video loads take effect once it has")
+    func queuesCommands() async throws {
+        let device = FakeDevice()
+        let session = makeSession(device)
+        try await session.connect()
+        await session.send(.load(videoId: "v", position: 0))
+        await session.send(.pause)
+        await session.send(.seek(30))
+        #expect(await device.log.last == "app LOAD")
+        await device.receiveMedia("MEDIA_STATUS", request: 2)
+        await device.waitFor("app SEEK")
+        #expect(await device.log.suffix(2) == ["app PAUSE", "app SEEK"])
+        await session.disconnect()
+    }
+
+    @Test("Another video stops the current one first, and ignores the answer about one still loading")
+    func replacesVideo() async throws {
+        let device = FakeDevice()
+        let session = makeSession(device)
+        try await session.connect()
+        var events = session.events.makeAsyncIterator()
+        _ = await events.next()
+
+        await session.send(.load(videoId: "v", position: 0))  // Request 2.
+        await session.send(.pause)
+        await session.send(.load(videoId: "w", position: 0))  // Request 3.
+        await device.receiveMedia("MEDIA_STATUS", request: 2, session: 1, at: 1)
+        await device.waitFor("app STOP")
+        // The STOP was request 4.
+        await device.receiveMedia("MEDIA_STATUS", request: 3, session: 2, at: 2)
+        #expect(
+            await events.next() == .status(RemoteStatus(videoId: "w", state: .playing, position: 2, duration: 100)))
+        #expect(await !device.log.contains("app PAUSE"))
+
+        await session.send(.load(videoId: "bad", position: 0))
+        #expect(await events.next() == .loadFailed(videoId: "bad"))
+        #expect(await device.log.last == "app STOP")
         await session.disconnect()
     }
 

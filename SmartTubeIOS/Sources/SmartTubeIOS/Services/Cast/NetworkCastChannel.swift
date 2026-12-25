@@ -47,7 +47,8 @@ final class NetworkCastChannel: CastChannel {
         // every Cast sender accepts them. Nothing private goes over this connection.
         sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, _, accept in accept(true) }, queue)
         let parameters = NWParameters(tls: tls)
-        // The device gets this phone's address as part of a link, which is simplest with IPv4.
+        // The device gets this phone's address as part of a link. Over IPv6, that would usually be a
+        // link-local address, which needs an interface name that only means something on this phone.
         if let ip = parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
             ip.version = .v4
         }

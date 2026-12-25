@@ -404,7 +404,7 @@ struct RemotePlaybackControllerTests {
             to: "Den", youTubeApp: { await controller.connect(to: "Den") { youTube } }, makeSession: { direct })
         #expect(connected)
         controller.load(video, position: 7)
-        direct.continuation.yield(.loadFailed)
+        direct.continuation.yield(.loadFailed(videoId: "v"))
         await waitUntil { controller.failedVideo != nil }
         #expect(controller.isConnected)
         #expect(controller.message != nil)
@@ -413,6 +413,45 @@ struct RemotePlaybackControllerTests {
         await controller.lastSend?.value
         #expect(await youTube.commands == [.load(videoId: "v", position: 7)])
         #expect(controller.failedVideo == nil)
+        #expect(controller.message == nil)
+    }
+
+    @Test("A failed video resumes where it got to, and one that was replaced doesn't count")
+    func failureDetails() async {
+        let controller = makeController()
+        let direct = FakeSession()
+        let youTube = FakeSession()
+        _ = await controller.connect(
+            to: "Den", youTubeApp: { await controller.connect(to: "Den") { youTube } }, makeSession: { direct })
+        controller.load(video, position: 7)
+        direct.continuation.yield(.loadFailed(videoId: "older"))
+        direct.continuation.yield(.status(RemoteStatus(videoId: "v", state: .paused, position: 50, duration: nil)))
+        await waitUntil { controller.status?.position == 50 }
+        #expect(controller.video == video)
+
+        direct.continuation.yield(.loadFailed(videoId: "v"))
+        await waitUntil { controller.failedVideo != nil }
+        await controller.playFailedVideoInYouTubeApp()
+        await controller.lastSend?.value
+        #expect(await youTube.commands == [.load(videoId: "v", position: 50)])
+    }
+
+    @Test("Cancelling also cancels a session that is still being prepared")
+    func cancelsPreparation() async {
+        let controller = makeController()
+        let (started, continuation) = AsyncStream<Void>.makeStream()
+        let connecting = Task {
+            await controller.connect(to: "Den") {
+                continuation.yield()
+                // Never ends by itself.
+                for await _ in AsyncStream<Never>.makeStream().stream {}
+                try Task.checkCancellation()
+                return FakeSession()
+            }
+        }
+        for await _ in started { break }
+        controller.disconnect()
+        #expect(await !connecting.value)
         #expect(controller.message == nil)
     }
 

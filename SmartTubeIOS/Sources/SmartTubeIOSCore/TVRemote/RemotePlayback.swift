@@ -40,7 +40,7 @@ public enum RemoteEvent: Sendable, Equatable {
     case nothingPlaying
     case volume(Int)
     /// The screen can't play the video it was sent. The connection is still good.
-    case loadFailed
+    case loadFailed(videoId: String)
     /// The connection is gone for good. No event follows it.
     case disconnected
 }

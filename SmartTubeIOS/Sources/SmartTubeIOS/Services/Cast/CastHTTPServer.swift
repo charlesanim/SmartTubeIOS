@@ -1,3 +1,14 @@
+// MARK: - CastAudio
+
+/// Casting shares the audio session with the players on the phone. While it needs the session,
+/// they must not deactivate it, or iOS suspends the app and the TV's video with it.
+@MainActor
+enum CastAudio {
+    /// How many casts there are. One can start while the previous one is still ending.
+    static var casts = 0
+    static var needsSession: Bool { casts > 0 }
+}
+
 #if os(iOS)
 import AVFoundation
 import Foundation
@@ -13,19 +24,35 @@ private let serverLog = Logger(subsystem: appSubsystem, category: "CastHTTPServe
 actor CastHTTPServer: CastMediaServer {
     /// Requests consist of one long address and a few short headers.
     private static let maxHeadLength = 32 * 1024
+    /// Limits for connections that don't ask for anything, which anyone on the network can open.
+    private static let headTimeout: Duration = .seconds(10)
+    private static let maxConnections = 32
 
     private let relay = CastRelay()
     private let queue = DispatchQueue(label: "\(appSubsystem).cast.server")
     private var listener: NWListener?
     private var keepAwake: BackgroundKeepAlive?
+    private var requests: [UUID: Task<Void, Never>] = [:]
+    private var isStopped = false
 
     func serve(_ stream: CastStream, host: String) async throws -> URL {
         let port = try await startedPort()
-        if keepAwake == nil { keepAwake = await BackgroundKeepAlive() }
+        if keepAwake == nil {
+            let new = await BackgroundKeepAlive()
+            // stop() may have run in the meantime, and found nothing to stop.
+            guard !isStopped else {
+                await new.stop()
+                throw CastError.connectionLost
+            }
+            keepAwake = new
+        }
         return try await relay.open(stream, host: "\(host):\(port)")
     }
 
     func stop() async {
+        isStopped = true
+        requests.values.forEach { $0.cancel() }
+        requests = [:]
         listener?.cancel()
         listener = nil
         await keepAwake?.stop()
@@ -33,22 +60,15 @@ actor CastHTTPServer: CastMediaServer {
     }
 
     private func startedPort() async throws -> UInt16 {
+        guard !isStopped else { throw CastError.connectionLost }
         if let port = listener?.port?.rawValue { return port }
         let new = try NWListener(using: .tcp)
         let (states, continuation) = AsyncStream<NWListener.State>.makeStream()
         new.stateUpdateHandler = { continuation.yield($0) }
-        let relay = relay
-        let queue = queue
-        new.newConnectionHandler = { connection in
-            connection.start(queue: queue)
-            Task {
-                do {
-                    try await Self.answer(connection, relay: relay)
-                } catch {
-                    // Players drop requests all the time, for example when seeking.
-                    serverLog.debug("request ended: \(String(describing: error), privacy: .public)")
-                }
-                connection.cancel()
+        new.newConnectionHandler = { [weak self] connection in
+            Task { [weak self] in
+                guard let self else { return connection.cancel() }
+                await self.accept(connection)
             }
         }
         listener = new
@@ -61,12 +81,39 @@ actor CastHTTPServer: CastMediaServer {
         throw CastError.connectionLost
     }
 
+    private func accept(_ connection: NWConnection) {
+        guard !isStopped, requests.count < Self.maxConnections else { return connection.cancel() }
+        connection.start(queue: queue)
+        let id = UUID()
+        requests[id] = Task {
+            // Cancelling the connection is what ends a pending receive or send.
+            await withTaskCancellationHandler {
+                do {
+                    try await Self.answer(connection, relay: relay)
+                } catch {
+                    // Players drop requests all the time, for example when seeking.
+                    serverLog.debug("request ended: \(error.logDescription, privacy: .public)")
+                }
+            } onCancel: {
+                connection.cancel()
+            }
+            connection.cancel()
+            requests[id] = nil
+        }
+    }
+
     /// Answers one request. The TV opens a new connection for the next one.
     private static func answer(_ connection: NWConnection, relay: CastRelay) async throws {
         let end = Data("\r\n\r\n".utf8)
         var received = Data()
+        let timeout = Task {
+            try await Task.sleep(for: headTimeout)
+            connection.cancel()
+        }
+        defer { timeout.cancel() }
         while true {
             if let range = received.range(of: end) {
+                timeout.cancel()
                 let head = String(bytes: received[..<range.lowerBound], encoding: .utf8) ?? ""
                 let response = await relay.respond(toHead: head)
                 return try await connection.send(response.head + response.body, isLast: true)
@@ -88,6 +135,7 @@ private final class BackgroundKeepAlive {
     private var interruptions: Task<Void, Never>?
 
     init() {
+        CastAudio.casts += 1
         do {
             // Mixing keeps other apps' sound from stopping this, and the other way around.
             try AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers)
@@ -118,6 +166,7 @@ private final class BackgroundKeepAlive {
     }
 
     func stop() {
+        CastAudio.casts -= 1
         interruptions?.cancel()
         player?.stop()
         // What PlaybackViewModel set when the app started.

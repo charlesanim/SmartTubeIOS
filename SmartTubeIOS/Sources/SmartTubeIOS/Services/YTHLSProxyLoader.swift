@@ -236,15 +236,7 @@ final class YTHLSProxyLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecke
             }
         }
 
-        // Step 1.5: Synthesize missing #EXTINF tags for YouTube's non-standard per-quality
-        // playlists. YouTube sometimes returns a playlist that starts with #EXTM3U followed
-        // directly by segment URLs (no #EXTINF duration tags). AVPlayer rejects such playlists
-        // with CoreMediaErrorDomain -12881. We reconstruct a conformant HLS playlist by
-        // extracting the segment duration from the /len/{ms}/ path component of each URL.
-        //
-        // Guard: master manifests also lack #EXTINF — they use #EXT-X-STREAM-INF instead.
-        // Applying this synthesis to a master manifest converts variant/audio-group URLs into
-        // fake segments → CoreMediaErrorDomain -12642. Skip synthesis for any master manifest.
+        // Step 1.5: Limit master manifests to what the player decodes, and complete per-quality ones.
         let isMasterManifest = text.contains("#EXT-X-STREAM-INF") || text.contains("#EXT-X-MEDIA:")
         if isMasterManifest,
             let maximumVideoHeight,
@@ -259,59 +251,7 @@ final class YTHLSProxyLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecke
                 "[HLSProxy] filtered master to \(requiredVideoCodec, privacy: .public) <= \(maximumVideoHeight, privacy: .public)p"
             )
         }
-        if !text.contains("#EXTINF") && !isMasterManifest {
-            let rawLines = text.components(separatedBy: "\n")
-            var fixedLines: [String] = []
-            var maxDurationSecs: Double = 4.0
-            var segmentCount = 0
-            var hasEndlist = false
-
-            for rawLine in rawLines {
-                let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
-                if trimmed == "#EXTM3U" {
-                    fixedLines.append(rawLine)
-                    // Inject required header tags immediately after #EXTM3U.
-                    // We'll fill in EXT-X-TARGETDURATION after the first pass.
-                    fixedLines.append("__TARGETDURATION_PLACEHOLDER__")
-                    fixedLines.append("#EXT-X-VERSION:3")
-                    fixedLines.append("#EXT-X-MEDIA-SEQUENCE:0")
-                    fixedLines.append("#EXT-X-ALLOW-CACHE:NO")
-                } else if trimmed.isEmpty || trimmed.hasPrefix("#") {
-                    if trimmed == "#EXT-X-ENDLIST" { hasEndlist = true }
-                    fixedLines.append(rawLine)
-                } else {
-                    // URL line — extract segment duration from /len/{ms}/ path component.
-                    var durationSecs: Double = 4.0
-                    if let lenStart = trimmed.range(of: "/len/") {
-                        let after = trimmed[lenStart.upperBound...]
-                        if let lenEnd = after.firstIndex(of: "/") {
-                            let msString = String(after[after.startIndex..<lenEnd])
-                            if let ms = Double(msString), ms > 0 {
-                                durationSecs = ms / 1000.0
-                            }
-                        }
-                    }
-                    maxDurationSecs = max(maxDurationSecs, durationSecs)
-                    fixedLines.append("#EXTINF:\(String(format: "%.6f", durationSecs)),")
-                    fixedLines.append(rawLine)
-                    segmentCount += 1
-                }
-            }
-
-            if !hasEndlist {
-                fixedLines.append("#EXT-X-ENDLIST")
-            }
-
-            let targetDurationTag = "#EXT-X-TARGETDURATION:\(Int(ceil(maxDurationSecs)))"
-            let result =
-                fixedLines
-                .map { $0 == "__TARGETDURATION_PLACEHOLDER__" ? targetDurationTag : $0 }
-                .joined(separator: "\n")
-            text = result
-            proxyLog.notice(
-                "[HLSProxy] synthesized #EXTINF for \(segmentCount) segments; targetDuration=\(Int(ceil(maxDurationSecs)))s"
-            )
-        }
+        text = addHLSSegmentDurations(to: text)
 
         // Step 2: For master manifests, rewrite #EXT-X-MEDIA URI attributes so that audio
         // rendition playlists are fetched through this proxy with the correct desktop-Safari

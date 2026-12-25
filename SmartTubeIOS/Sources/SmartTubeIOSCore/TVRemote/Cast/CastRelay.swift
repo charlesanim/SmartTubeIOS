@@ -9,14 +9,20 @@ import FoundationNetworking
 /// Rewrites YouTube's HLS playlists for a Cast device.
 enum CastPlaylist {
 
-    /// The highest resolution that Cast devices without 4K play.
+    /// What the first Chromecasts play: H.264 up to level 4.1, and 1080p at 30 frames a second.
     static let maxHeight = 1080
+    static let maxLevel = 41
+    static let maxHeightAtHighFrameRate = 720
 
     /// Points every address in `playlist` at the phone. In a master playlist, it also drops what the TV
-    /// may not be able to play: codecs other than H.264, more than 1080p, dubbed audio and subtitles.
+    /// may not be able to play: codecs other than H.264, more than 1080p30 or 720p60, dubbed audio and subtitles.
     /// Returns nil if nothing playable is left.
-    static func rewritten(_ playlist: String, baseURL: URL, address: (URL, CastRelay.Kind) -> String) -> String? {
-        let lines = playlist.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+    static func rewritten(
+        _ playlist: String, baseURL: URL, isLive: Bool = false, address: (URL, CastRelay.Kind) -> String
+    ) -> String? {
+        let lines = addHLSSegmentDurations(to: playlist, isLive: isLive).split(whereSeparator: \.isNewline).map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }
         guard lines.first == "#EXTM3U" else { return nil }
         let listsVariants = lines.contains { $0.hasPrefix(variantTag) }
         let kind: CastRelay.Kind = listsVariants ? .playlist : .segment
@@ -24,6 +30,7 @@ enum CastPlaylist {
             URL(string: string, relativeTo: baseURL).map { address($0.absoluteURL, kind) }
         }
 
+        let audioRenditions = originalRenditions(in: lines)
         let originalAudio = parseHLSAudioLanguages(from: playlist).first { $0.isOriginal }
         var result: [String] = []
         var skipsNextAddress = false
@@ -37,9 +44,12 @@ enum CastPlaylist {
                     line.replacingOccurrences(of: #",SUBTITLES="[^"]*""#, with: "", options: .regularExpression))
             } else if line.hasPrefix("#EXT-X-I-FRAME-STREAM-INF") || line.contains("TYPE=SUBTITLES") {
                 continue
+            } else if isAudioRendition(line), !audioRenditions.contains(line) {
+                continue
             } else if line.hasPrefix("#") {
                 if let address = extractQuotedHLSAttribute("URI", from: line) {
                     guard let new = resolve(address) else { return nil }
+                    let line = isAudioRendition(line) ? asDefault(line) : line
                     result.append(line.replacingOccurrences(of: "URI=\"\(address)\"", with: "URI=\"\(new)\""))
                 } else {
                     result.append(line)
@@ -58,14 +68,48 @@ enum CastPlaylist {
     private static let variantTag = "#EXT-X-STREAM-INF:"
 
     private static func isPlayable(_ variant: String, originalAudio: AudioTrack?) -> Bool {
-        guard extractQuotedHLSAttribute("CODECS", from: variant)?.contains("avc1") == true else { return false }
-        if let resolution = variant.range(of: #"RESOLUTION=\d+x\d+"#, options: .regularExpression),
-            let height = Int(variant[resolution].split(separator: "x").last ?? ""), height > maxHeight
-        {
-            return false
-        }
+        guard let codecs = extractQuotedHLSAttribute("CODECS", from: variant),
+            let video = codecs.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) })
+                .first(where: { $0.hasPrefix("avc1.") })
+        else { return false }
+        // The last two digits of "avc1.4D401E" are ten times the level, as a hexadecimal number.
+        if let level = Int(video.suffix(2), radix: 16), level > maxLevel { return false }
+        let height = number("RESOLUTION=\\d+x", in: variant) ?? 0
+        let frameRate = number("FRAME-RATE=", in: variant) ?? 0
+        guard height <= (frameRate > 31 ? maxHeightAtHighFrameRate : maxHeight) else { return false }
         guard let originalAudio else { return true }
         return extractQuotedHLSAttribute("YT-EXT-AUDIO-CONTENT-ID", from: variant) == originalAudio.contentID
+    }
+
+    /// The whole number that follows `pattern`.
+    private static func number(_ pattern: String, in line: String) -> Int? {
+        guard let match = line.range(of: pattern + #"\d+"#, options: .regularExpression),
+            let prefix = line.range(of: pattern, options: .regularExpression)
+        else { return nil }
+        return Int(line[prefix.upperBound..<match.upperBound])
+    }
+
+    private static func isAudioRendition(_ line: String) -> Bool {
+        line.hasPrefix("#EXT-X-MEDIA:") && line.contains("TYPE=AUDIO")
+    }
+
+    private static func asDefault(_ rendition: String) -> String {
+        rendition.replacingOccurrences(of: "DEFAULT=NO", with: "DEFAULT=YES")
+            .replacingOccurrences(of: "AUTOSELECT=NO", with: "AUTOSELECT=YES")
+    }
+
+    /// One rendition for every audio group: the original if it's marked, or else the default one.
+    private static func originalRenditions(in lines: [String]) -> Set<String> {
+        func rank(_ line: String) -> Int {
+            let tags = decodedHLSAudioTags(in: line) ?? ""
+            if tags.contains("original") { return 0 }
+            if tags.contains("dubbed") { return 3 }
+            return line.contains("DEFAULT=YES") ? 1 : 2
+        }
+        let groups = Dictionary(grouping: lines.filter(isAudioRendition)) {
+            extractQuotedHLSAttribute("GROUP-ID", from: $0)
+        }
+        return Set(groups.values.compactMap { group in group.min { rank($0) < rank($1) } })
     }
 }
 
@@ -89,6 +133,7 @@ public actor CastRelay {
     private let fetch: Fetch
     private var userAgent = ""
     private var host = ""
+    private var isLive = false
 
     public init() {
         let session = URLSession(configuration: .ephemeral)
@@ -104,6 +149,7 @@ public actor CastRelay {
     public func open(_ stream: CastStream, host: String) async throws -> URL {
         userAgent = stream.userAgent
         self.host = host
+        isLive = stream.isLive
         let address = address(for: stream.playlistURL, .playlist)
         let response = await respond(toPath: path(for: stream.playlistURL, .playlist), range: nil)
         guard response.status == 200, let url = URL(string: address) else { throw CastError.noPlayableStream }
@@ -146,7 +192,7 @@ public actor CastRelay {
         if kind == .playlist {
             guard
                 let playlist = String(bytes: data, encoding: .utf8).flatMap({
-                    CastPlaylist.rewritten($0, baseURL: http.url ?? url, address: address)
+                    CastPlaylist.rewritten($0, baseURL: http.url ?? url, isLive: isLive, address: address)
                 })
             else { return Response(status: 502) }
             return Response(

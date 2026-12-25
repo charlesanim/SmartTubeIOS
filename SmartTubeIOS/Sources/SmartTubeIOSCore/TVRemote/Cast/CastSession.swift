@@ -63,6 +63,10 @@ public actor CastSession: RemotePlaybackSession {
     private var mediaSessionID: Int?
     /// The LOAD that hasn't been answered yet. Until then, statuses may be about the previous video.
     private var pendingLoadID: Int?
+    /// What to do once the pending LOAD has been answered.
+    private var waitingCommands: [[String: Any]] = []
+    /// Unanswered LOADs that another video replaced. If one still starts, it is stopped.
+    private var replacedLoadIDs: Set<Int> = []
     private var missedHeartbeats = 0
     private var isEnded = false
     private var tasks: [Task<Void, Never>] = []
@@ -117,9 +121,9 @@ public actor CastSession: RemotePlaybackSession {
         do {
             switch command {
             case .load(let videoId, let position): await load(videoId, position: position)
-            case .play: try await postMedia(["type": "PLAY"])
-            case .pause: try await postMedia(["type": "PAUSE"])
-            case .seek(let position): try await postMedia(["type": "SEEK", "currentTime": position])
+            case .play: try await control(["type": "PLAY"])
+            case .pause: try await control(["type": "PAUSE"])
+            case .seek(let position): try await control(["type": "SEEK", "currentTime": position])
             case .setVolume(let volume):
                 try await post(
                     CastMessage.Namespace.receiver, ["type": "SET_VOLUME", "volume": ["level": Double(volume) / 100]])
@@ -128,7 +132,7 @@ public actor CastSession: RemotePlaybackSession {
                 try await post(CastMessage.Namespace.receiver, ["type": "STOP", "sessionId": app.sessionID])
             }
         } catch {
-            castLog.error("command dropped: \(String(describing: error), privacy: .public)")
+            castLog.error("command dropped: \(error.logDescription, privacy: .public)")
         }
     }
 
@@ -137,8 +141,8 @@ public actor CastSession: RemotePlaybackSession {
     // MARK: - Commands
 
     private func load(_ videoId: String, position: TimeInterval) async {
+        await stopCurrentVideo()
         self.videoId = videoId
-        mediaSessionID = nil
         do {
             let stream = try await source.stream(for: videoId)
             guard !isEnded, let app, let host = await channel.localHost() else { throw CastError.connectionLost }
@@ -158,9 +162,28 @@ public actor CastSession: RemotePlaybackSession {
             pendingLoadID = requestID + 1
             try await post(CastMessage.Namespace.media, request, to: app.transportID)
         } catch {
-            castLog.error("load failed: \(String(describing: error), privacy: .public)")
+            castLog.error("load failed: \(error.logDescription, privacy: .public)")
             reportLoadFailure()
         }
+    }
+
+    /// Finding the next stream takes a moment and can fail, and until it has loaded, the previous
+    /// video would play on without anyone in control of it.
+    private func stopCurrentVideo() async {
+        if let pendingLoadID { replacedLoadIDs.insert(pendingLoadID) }
+        pendingLoadID = nil
+        waitingCommands = []
+        do {
+            try await postMedia(["type": "STOP"])
+        } catch {
+            castLog.error("stop failed: \(error.logDescription, privacy: .public)")
+        }
+        mediaSessionID = nil
+    }
+
+    /// Sends a command about the current video, or keeps it until that video has loaded.
+    private func control(_ payload: [String: Any]) async throws {
+        if pendingLoadID != nil { waitingCommands.append(payload) } else { try await postMedia(payload) }
     }
 
     private func postMedia(_ payload: [String: Any]) async throws {
@@ -207,7 +230,7 @@ public actor CastSession: RemotePlaybackSession {
         } else if let status = CastReceiverStatus(message, appID: Self.mediaPlayerAppID) {
             await handle(status)
         } else if message.namespace == CastMessage.Namespace.media {
-            handleMedia(message)
+            await handleMedia(message)
         }
     }
 
@@ -229,11 +252,12 @@ public actor CastSession: RemotePlaybackSession {
         }
     }
 
-    private func handleMedia(_ message: CastMessage) {
+    private func handleMedia(_ message: CastMessage) async {
         let payload = message.payload
         let requestID = (payload["requestId"] as? NSNumber)?.intValue
         if ["LOAD_FAILED", "LOAD_CANCELLED", "INVALID_REQUEST"].contains(message.type) {
             // Loading another video cancels the one before. That isn't a failure.
+            if let requestID { replacedLoadIDs.remove(requestID) }
             if let pendingLoadID, requestID == pendingLoadID { reportLoadFailure() }
             return
         }
@@ -241,6 +265,10 @@ public actor CastSession: RemotePlaybackSession {
             let status = (payload["status"] as? [[String: Any]])?.first,
             let id = (status["mediaSessionId"] as? NSNumber)?.intValue
         else { return }
+        if let requestID, replacedLoadIDs.remove(requestID) != nil, let app {
+            try? await post(CastMessage.Namespace.media, ["type": "STOP", "mediaSessionId": id], to: app.transportID)
+            return
+        }
         if let pendingLoadID, requestID == pendingLoadID {
             mediaSessionID = id
             self.pendingLoadID = nil
@@ -263,13 +291,18 @@ public actor CastSession: RemotePlaybackSession {
                     videoId: videoId, state: state,
                     position: (status["currentTime"] as? NSNumber)?.doubleValue ?? 0,
                     duration: duration.flatMap { $0 > 0 ? $0 : nil })))
+
+        let commands = waitingCommands
+        waitingCommands = []
+        for command in commands { try? await postMedia(command) }
     }
 
     private func reportLoadFailure() {
         guard !isEnded else { return }
         pendingLoadID = nil
         mediaSessionID = nil
-        continuation.yield(.loadFailed)
+        waitingCommands = []
+        if let videoId { continuation.yield(.loadFailed(videoId: videoId)) }
     }
 
     // MARK: - End

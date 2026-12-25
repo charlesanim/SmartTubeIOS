@@ -210,6 +210,8 @@ public enum CastScreenIDReader {
         from channel: any CastChannel, sleep: @escaping @Sendable (Duration) async throws -> Void
     ) async throws -> String {
         let messages = try await channel.open()
+        // Launching the app after the user cancelled would interrupt what the TV plays now.
+        try Task.checkCancellation()
         try await channel.send(CastMessage(CastMessage.Namespace.connection, ["type": "CONNECT"]))
         // The app may be running already, and launching it again would interrupt it.
         try await channel.send(CastMessage(CastMessage.Namespace.receiver, ["type": "GET_STATUS", "requestId": 1]))
@@ -218,6 +220,7 @@ public enum CastScreenIDReader {
         var asking: Task<Void, any Error>?
         defer { asking?.cancel() }
         for await message in messages {
+            try Task.checkCancellation()
             if let pong = message.pong { try await channel.send(pong) }
             if message.type == "LAUNCH_ERROR" { throw CastError.launchFailed }
             if message.type == "mdxSessionStatus",

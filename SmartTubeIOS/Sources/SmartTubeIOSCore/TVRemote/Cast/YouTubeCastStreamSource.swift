@@ -24,7 +24,7 @@ public struct YouTubeCastStreamSource: CastStreamSource {
     private static func stream(from info: PlayerInfo, userAgent: String) -> CastStream? {
         info.hlsURL.map {
             CastStream(
-                title: info.video.title, artworkURL: info.video.thumbnailURL, isLive: info.video.isLive,
+                title: info.video.title, artworkURL: info.video.thumbnailURL, isLive: info.isLiveNow,
                 playlistURL: $0, userAgent: userAgent)
         }
     }
