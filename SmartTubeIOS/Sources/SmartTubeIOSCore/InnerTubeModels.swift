@@ -240,6 +240,9 @@ public enum APIError: LocalizedError {
     case decodingError(String)
     case notAuthenticated
     case unavailable(String)
+    /// YouTube described the video's streams but left out every plain URL, because this client
+    /// may only use its own streaming protocol. Another client can often still play the video.
+    case streamURLsMissing
     case invalidURL(String)
     /// Thrown when YouTube's `/player` response indicates the request was blocked due to
     /// the source IP address (VPN, proxy, shared datacenter IP). The associated value is
@@ -256,12 +259,23 @@ public enum APIError: LocalizedError {
         case .decodingError(let msg): return "Decoding error: \(msg)"
         case .notAuthenticated: return "You are not signed in"
         case .unavailable(let reason): return reason
+        case .streamURLsMissing: return "YouTube didn't provide a stream this app can play"
         case .invalidURL(let endpoint): return "Could not build URL for endpoint: \(endpoint)"
         case .ipBlocked:
             return
                 "YouTube is temporarily blocking this network. Disable your VPN, try a different VPN server, or wait a few minutes and retry."
         case .signInRequired:
             return "This video is age-restricted or requires sign in to watch."
+        }
+    }
+
+    /// Whether it's worth asking YouTube again as other clients when the primary client fails.
+    package func canRetryWithOtherClients(isSignedIn: Bool) -> Bool {
+        switch self {
+        case .streamURLsMissing: true
+        // A broken sign-in causes both of these for public videos too.
+        case .signInRequired, .httpError(403): isSignedIn
+        default: false
         }
     }
 }
