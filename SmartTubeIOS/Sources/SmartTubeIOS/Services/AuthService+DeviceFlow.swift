@@ -62,7 +62,6 @@ extension AuthService {
             guard !Task.isCancelled else { return }
 
             do {
-                let replacesAccount = isSignedIn
                 try await exchangeDeviceCode(deviceCode: deviceCode, creds: creds)
                 authLog.notice("✅ Token exchanged — fetching user info")
                 // The code is spent, so a failure from here on must not poll for it again.
@@ -71,8 +70,6 @@ extension AuthService {
                     authLog.error("fetchUserInfo after sign-in failed: \(String(describing: error))")
                 }
                 authLog.notice("✅ Signed in as \(self.accountName ?? "unknown")")
-                // Feeds reload by themselves on a first sign-in, but not from one token to the next.
-                if replacesAccount { NotificationCenter.default.post(name: .activeChannelDidChange, object: nil) }
                 // Fetch YouTube.com SAPISID cookie for WEB_CREATOR SAPISIDHASH auth.
                 // Best-effort: runs in background, failure doesn't block sign-in.
                 Task { await self.fetchYouTubeWebCookies() }
@@ -131,15 +128,21 @@ extension AuthService {
             throw AuthError.tokenExchangeFailed
         }
 
-        beginAccount(gaiaId: (json["id_token"] as? String).flatMap(Self.gaiaId(fromIDToken:)))
+        let newId = (json["id_token"] as? String).flatMap(Self.gaiaId(fromIDToken:))
+        // Google may leave it out when an account signs in again; the known one stays valid then.
+        guard let newRefresh = json["refresh_token"] as? String ?? knownAccount(gaiaId: newId)?.refreshToken
+        else { throw AuthError.tokenExchangeFailed }
+
+        beginAccount(gaiaId: newId)
+        startWebSessionCleanup()
         accessToken = newToken
-        if let r = json["refresh_token"] as? String { refreshToken = r }
+        refreshToken = newRefresh
         if let exp = json["expires_in"] as? TimeInterval {
             tokenExpiry = Date().addingTimeInterval(exp - 60)
         }
         isSignedIn = true
         completedSignIns += 1
-        saveToKeychain()
+        commitAccount()
         scheduleProactiveRefresh()
     }
 }

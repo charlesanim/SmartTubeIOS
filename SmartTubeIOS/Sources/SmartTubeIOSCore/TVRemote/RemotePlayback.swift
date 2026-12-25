@@ -53,3 +53,11 @@ public protocol RemotePlaybackSession: Sendable {
     func send(_ command: RemoteCommand) async
     func disconnect() async
 }
+
+extension Error {
+    /// A description that is safe for public logs. A `URLError` describes itself with the
+    /// request's address, which can hold a pairing code or a token.
+    public var logDescription: String {
+        if let error = self as? URLError { "URLError \(error.code.rawValue)" } else { String(describing: self) }
+    }
+}

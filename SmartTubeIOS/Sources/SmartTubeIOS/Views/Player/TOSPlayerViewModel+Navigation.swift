@@ -113,6 +113,7 @@ extension TOSPlayerViewModel {
     /// Results are filtered against `seenVideoIds` to prevent loop-back.
     func fetchRelatedVideos() async {
         let videoId = videoId
+        let session = await VideoPreloadCache.shared.accountSession
         let cached = await VideoPreloadCache.shared.consume(videoId: videoId)
         if let cachedNextInfo = cached.nextInfo {
             let isStale = cached.staleFields.contains(.nextInfo)
@@ -126,7 +127,7 @@ extension TOSPlayerViewModel {
             Task(priority: .background) { [weak self] in
                 guard let self else { return }
                 guard let fresh = try? await self.api.fetchNextInfo(videoId: videoId) else { return }
-                await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId)
+                await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId, session: session)
                 await MainActor.run {
                     let updated = self.filter(fresh.relatedVideos, videoId: videoId)
                     tosLog.notice("[navigation] revalidated — \(updated.count) related video(s) for \(videoId)")
@@ -142,7 +143,7 @@ extension TOSPlayerViewModel {
             await searchFallback()
             return
         }
-        await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId)
+        await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId, session: session)
         relatedVideos = filter(fresh.relatedVideos, videoId: videoId)
         chapters = fresh.chapters
         tosLog.notice(

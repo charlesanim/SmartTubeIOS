@@ -11,6 +11,11 @@ struct LiveChatOverlayView: View {
     let videoId: String
     let onDismiss: () -> Void
 
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// nil in the background, where the player may go on without anyone reading along.
+    private var followedVideoId: String? { scenePhase == .background ? nil : videoId }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -41,7 +46,9 @@ struct LiveChatOverlayView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("liveChat.overlay")
-        .task(id: videoId) { await chat.run(videoId: videoId) }
+        .task(id: followedVideoId) {
+            if let followedVideoId { await chat.run(videoId: followedVideoId) }
+        }
     }
 
     @ViewBuilder private var content: some View {

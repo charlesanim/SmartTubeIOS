@@ -81,7 +81,7 @@ public actor LoungeSession: RemotePlaybackSession {
                 try await post(command)
             }
         } catch {
-            loungeLog.error("command dropped: \(String(describing: error), privacy: .public)")
+            loungeLog.error("command dropped: \(error.logDescription, privacy: .public)")
         }
     }
 
@@ -157,7 +157,7 @@ public actor LoungeSession: RemotePlaybackSession {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
-                loungeLog.notice("event channel: \(String(describing: error), privacy: .public)")
+                loungeLog.notice("event channel: \(error.logDescription, privacy: .public)")
             }
             retries += 1
             guard retries <= Self.maxRetries else { return end() }
@@ -177,7 +177,7 @@ public actor LoungeSession: RemotePlaybackSession {
                 try await bind()
                 return true
             } catch {
-                loungeLog.error("rebind failed: \(String(describing: error), privacy: .public)")
+                loungeLog.error("rebind failed: \(error.logDescription, privacy: .public)")
             }
         }
         end()

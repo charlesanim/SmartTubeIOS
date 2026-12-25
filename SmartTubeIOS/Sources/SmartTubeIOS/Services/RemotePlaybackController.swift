@@ -33,6 +33,8 @@ public final class RemotePlaybackController {
 
     /// When `status` arrived. The screen only reports changes, so the position in between is derived.
     private var statusDate = Date.distantPast
+    /// Whether the screen has yet to report on the video that was loaded last.
+    private var awaitsLoadedVideo = false
     private var session: (any RemotePlaybackSession)?
     private var eventTask: Task<Void, Never>?
     /// Goes up when an attempt to connect starts or a connection ends, which makes older attempts void.
@@ -91,7 +93,7 @@ public final class RemotePlaybackController {
         } catch LoungeError.notPaired {
             message = "The TV didn't accept this code. Check it, or get a new one on the TV."
         } catch {
-            remoteLog.error("pairing failed: \(String(describing: error), privacy: .public)")
+            remoteLog.error("pairing failed: \(error.logDescription, privacy: .public)")
             message = "Couldn't link the TV. Check your internet connection."
         }
         return nil
@@ -137,7 +139,7 @@ public final class RemotePlaybackController {
             }
             try await session.connect()
         } catch {
-            remoteLog.error("connect failed: \(String(describing: error), privacy: .public)")
+            remoteLog.error("connect failed: \(error.logDescription, privacy: .public)")
             await new?.disconnect()
             guard attempt == current else { return false }
             reset()
@@ -173,6 +175,7 @@ public final class RemotePlaybackController {
         attempt += 1
         youTubeAppConnection = nil
         failedVideo = nil
+        awaitsLoadedVideo = false
         eventTask?.cancel()
         eventTask = nil
         session = nil
@@ -185,6 +188,7 @@ public final class RemotePlaybackController {
     private func handle(_ event: RemoteEvent) {
         switch event {
         case .status(var new):
+            if new.videoId != nil { awaitsLoadedVideo = false }
             // Some updates leave the video or the duration out.
             let isSameVideo = new.videoId == nil || new.videoId == status?.videoId
             if isSameVideo {
@@ -202,7 +206,7 @@ public final class RemotePlaybackController {
             status = nil
         case .nothingPlaying:
             // Also sent for the previous video while the one just loaded is on its way.
-            guard status?.state != .buffering else { return }
+            guard !awaitsLoadedVideo else { return }
             video = nil
             status = nil
         case .disconnected:
@@ -231,6 +235,7 @@ public final class RemotePlaybackController {
         self.video = video
         startPosition = position
         failedVideo = nil
+        awaitsLoadedVideo = true
         message = nil
         set(RemoteStatus(videoId: video.id, state: .buffering, position: position, duration: video.duration))
         send(.load(videoId: video.id, position: position))
