@@ -5,8 +5,8 @@ on:
 concurrency: { group: "pr-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   gate:
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: macos-26-intel  # same Xcode as macos-26, which often has no free runners
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
@@ -49,9 +49,9 @@ jobs:
 
   # Separate from `gate` so formatting problems don't hide compile and test results.
   style:
-    needs: [gate, ipa]  # last in line: macOS runners are scarce
+    needs: [gate, ipa]
     if: ${{ !cancelled() }}
-    runs-on: macos-26
+    runs-on: macos-26-intel  # same Xcode as macos-26, which often has no free runners
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -67,8 +67,8 @@ jobs:
 
   # Installable build for sideloading. It is unsigned: sign it with your own Apple ID.
   ipa:
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: macos-26-intel  # same Xcode as macos-26, which often has no free runners
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
