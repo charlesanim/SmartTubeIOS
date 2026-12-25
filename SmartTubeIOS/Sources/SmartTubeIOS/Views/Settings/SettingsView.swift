@@ -46,6 +46,7 @@ public struct SettingsView: View {
             uiSection
             sponsorBlockSection
             deArrowSection
+            voteCountsSection
             parentalControlsSection
             #if os(macOS)
             experimentalSection
@@ -416,6 +417,22 @@ public struct SettingsView: View {
             Text("DeArrow")
         } footer: {
             Text("Replace clickbait titles and thumbnails with community-sourced alternatives.")
+        }
+    }
+
+    // MARK: - Return YouTube Dislike
+
+    private var voteCountsSection: some View {
+        @Bindable var store = store
+        return Section {
+            Toggle("Show Dislike Counts", isOn: $store.settings.voteCountsEnabled)
+                .accessibilityIdentifier("settings.voteCountsToggle")
+        } header: {
+            Text("Return YouTube Dislike")
+        } footer: {
+            Text(
+                "Shows likes and estimated dislikes in the player's menu. The video's ID is sent to returnyoutubedislikeapi.com."
+            )
         }
     }
 

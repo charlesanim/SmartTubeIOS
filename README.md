@@ -59,7 +59,7 @@ Inspired by the original [SmartTube Android app](https://github.com/yuliskov/Sma
 - Safari Web Extension — auto-redirects YouTube, Shorts, and Music links to SmartTube
 - Share Extension — share YouTube links from any app directly into SmartTube
 - Video downloads with live-activity progress; Downloads screen in Library
-- WatchTime reporting and Like / Dislike support
+- WatchTime reporting and Like / Dislike support, with counts from Return YouTube Dislike
 - VPN / IP-block detection with a clear, non-retrying error banner
 - Comments, Stats for Nerds
 

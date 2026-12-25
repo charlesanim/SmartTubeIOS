@@ -186,6 +186,7 @@ struct AppSettingsMigrationTests {
         #expect(decoded.historyState == original.historyState)
         #expect(decoded.sponsorBlockEnabled == original.sponsorBlockEnabled)
         #expect(decoded.deArrowEnabled == original.deArrowEnabled)
+        #expect(decoded.voteCountsEnabled == original.voteCountsEnabled)
         #expect(decoded.iCloudSyncEnabled == original.iCloudSyncEnabled)
         #expect(decoded.settingsVersion == original.settingsVersion)
     }

@@ -150,6 +150,10 @@ public struct AppSettings: Codable {
     // MARK: DeArrow
     public var deArrowEnabled: Bool
 
+    // MARK: Return YouTube Dislike
+    /// When `true`, the player shows like and dislike counts from returnyoutubedislikeapi.com.
+    public var voteCountsEnabled: Bool
+
     // MARK: Network
     /// Optional URL of a self-hosted poToken microservice (e.g. youtube-trusted-session-generator).
     /// When set, `ServerPoTokenProvider` is wired up to `InnerTubeAPI` so poToken is injected
@@ -311,6 +315,7 @@ public struct AppSettings: Codable {
         preferredAudioLanguage = nil
         preferredCaptionLanguage = nil
         deArrowEnabled = false
+        voteCountsEnabled = true
         poTokenServiceURL = nil
         audioOnlyMode = false
         preferH264 = false
@@ -390,6 +395,7 @@ extension AppSettings {
         case preferredAudioLanguage
         case preferredCaptionLanguage
         case deArrowEnabled
+        case voteCountsEnabled
         case poTokenServiceURL
         case audioOnlyMode
         case preferH264
@@ -460,6 +466,7 @@ extension AppSettings {
         preferredCaptionLanguage = c.safeDecode(
             String?.self, forKey: .preferredCaptionLanguage, default: d.preferredCaptionLanguage)
         deArrowEnabled = c.safeDecode(Bool.self, forKey: .deArrowEnabled, default: d.deArrowEnabled)
+        voteCountsEnabled = c.safeDecode(Bool.self, forKey: .voteCountsEnabled, default: d.voteCountsEnabled)
         poTokenServiceURL = c.safeDecode(URL?.self, forKey: .poTokenServiceURL, default: d.poTokenServiceURL)
         audioOnlyMode = c.safeDecode(Bool.self, forKey: .audioOnlyMode, default: d.audioOnlyMode)
         preferH264 = c.safeDecode(Bool.self, forKey: .preferH264, default: d.preferH264)
