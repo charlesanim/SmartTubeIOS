@@ -22,6 +22,8 @@ final class LiveChatController {
     static let maxMessages = 200
     /// How many message IDs to remember for skipping repeats. A reconnect replays far fewer.
     static let maxSeenIds = 1000
+    /// How often to look for a live chat while the requests fail, about four minutes in all.
+    static let maxAvailabilityChecks = 10
     /// Pause before reopening a chat session that ended normally.
     static let reconnectDelay = Duration.seconds(5)
     /// Floor for the server's poll delay, so a missing or zero value can't cause a busy loop.
@@ -30,7 +32,6 @@ final class LiveChatController {
     private(set) var state: State = .connecting
     private(set) var messages: [LiveChatMessage] = []
 
-    private var videoId: String?
     private var seenIds: Set<String> = []
     /// `seenIds` from oldest to newest.
     private var seenOrder: [String] = []
@@ -56,22 +57,26 @@ final class LiveChatController {
     /// Finds out whether `videoId` has a live chat, for players that don't know if it's live.
     func checkAvailability(videoId: String) async {
         guard !isAvailable(for: videoId) else { return }
-        do {
-            let token = try await api.fetchLiveChatToken(videoId: videoId)
-            if token != nil, !Task.isCancelled { availableVideoId = videoId }
-        } catch {
-            if !Task.isCancelled { logError("live chat check failed: \(String(describing: error))") }
+        var backoff = LiveChatBackoff()
+        for _ in 0..<Self.maxAvailabilityChecks {
+            do {
+                let token = try await api.fetchLiveChatToken(videoId: videoId)
+                if token != nil, !Task.isCancelled { availableVideoId = videoId }
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                logError("live chat check failed: \(String(describing: error))")
+            }
+            do { try await sleep(backoff.nextDelay()) } catch { return }
         }
     }
 
     /// Polls the chat of `videoId` until the calling task is cancelled or the video has no live chat.
     func run(videoId: String) async {
-        if self.videoId != videoId {
-            self.videoId = videoId
-            messages = []
-            seenIds = []
-            seenOrder = []
-        }
+        // Also for the same video: messages may have been removed while nobody was listening.
+        messages = []
+        seenIds = []
+        seenOrder = []
         state = .connecting
 
         var backoff = LiveChatBackoff()
@@ -122,7 +127,7 @@ final class LiveChatController {
 
     /// Reconnecting replays recent messages, so ones already shown are skipped.
     private func append(_ message: LiveChatMessage) {
-        guard seenIds.insert(message.id).inserted else { return }
+        guard !messages.contains(where: { $0.id == message.id }), seenIds.insert(message.id).inserted else { return }
         seenOrder.append(message.id)
         if seenOrder.count > Self.maxSeenIds { seenIds.remove(seenOrder.removeFirst()) }
         messages.append(message)
