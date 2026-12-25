@@ -73,6 +73,8 @@ public struct PlaylistView: View {
         // The playlist can stay open in its tab while the account is switched in Settings.
         // Its token can arrive in the same update, and either handler may run first.
         .onChange(of: auth.accountSession) {
+            // The queue belongs to this device rather than to an account.
+            guard playlistId != CurrentQueueStore.playlistID else { return }
             vm.accountDidChange()
             loadWithNewToken()
         }
@@ -98,8 +100,9 @@ public struct PlaylistView: View {
     }
 
     private func loadWithNewToken() {
-        guard let token = auth.accessToken, vm.videos.isEmpty else { return }
-        Task {
+        // After signing out, public playlists still load.
+        guard auth.accessToken != nil || !auth.isSignedIn, vm.videos.isEmpty else { return }
+        Task { [token = auth.accessToken] in
             await api.setAuthToken(token)
             vm.load(playlistId: playlistId)
         }

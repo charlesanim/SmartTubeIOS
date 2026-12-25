@@ -98,7 +98,7 @@ public final class AuthService {
 
     // State persisted across foreground/background transitions so that the
     // poll loop can be restarted without re-requesting a device code.
-    private var currentDeviceCode: String?
+    var currentDeviceCode: String?
     private var currentInterval: TimeInterval = 5
     private var currentCreds: YouTubeClientCredentials?
     private var isSigningIn: Bool = false
@@ -162,9 +162,8 @@ public final class AuthService {
         }
         isSigningIn = true
         defer { isSigningIn = false }
-        pollTask?.cancel()
+        cancelSignIn()
         error = nil
-        pendingActivation = nil
         authLog.notice("beginSignIn() — fetching credentials…")
 
         let creds = await credentialsFetcher.credentials()
@@ -251,8 +250,9 @@ public final class AuthService {
 
     /// Signs out of the active account only. Parked accounts stay available in Settings.
     public func signOut() {
+        let (oldToken, oldSapisid) = (accessToken, sapisid)
         clearSession()
-        endAccountSession()
+        endAccountSession(token: oldToken, sapisid: oldSapisid)
         startWebSessionCleanup()
         clearKeychain()
     }
@@ -261,11 +261,9 @@ public final class AuthService {
     /// Used by `--uitesting-sign-out` so UI tests can verify signed-out UI on a
     /// simulator that has real credentials stored in the keychain.
     public func clearSession() {
-        pollTask?.cancel()
-        pollTask = nil
+        cancelSignIn()
         clearActiveAccount()
         isSignedIn = false
-        pendingActivation = nil
     }
 
     /// Forgets everything held in memory about the active account.

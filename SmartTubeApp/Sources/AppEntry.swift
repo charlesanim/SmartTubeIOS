@@ -266,8 +266,8 @@ struct AppEntry: App {
                     #endif
                     .onChange(of: authService.accessToken, initial: true) { _, newToken in
                         #if os(iOS)
-                        playerStateStore.vm.updateAuthToken(newToken)
-                        tosPlayerStateStore.updateAuthToken(newToken)
+                        playerStateStore.vm.updateAuthToken(newToken, account: authService.accountSession)
+                        tosPlayerStateStore.updateAuthToken(newToken, account: authService.accountSession)
                         #endif
                         Task {
                             await api.setAuthToken(newToken)

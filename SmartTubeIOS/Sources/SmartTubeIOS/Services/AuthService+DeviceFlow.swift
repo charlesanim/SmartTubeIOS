@@ -81,6 +81,8 @@ extension AuthService {
                 authLog.notice("slow_down received — waiting extra 5s")
                 try? await Task.sleep(nanoseconds: UInt64(5 * 1_000_000_000))
                 continue
+            } catch is CancellationError {
+                return
             } catch let urlError as URLError {
                 authLog.notice("Network error during poll (transient, retrying): \(urlError.localizedDescription)")
                 continue
@@ -107,6 +109,13 @@ extension AuthService {
         ])
 
         let (data, response) = try await URLSession.shared.data(for: req)
+        try completeExchange(of: deviceCode, data: data, response: response)
+    }
+
+    /// Signs in with Google's answer to `exchangeDeviceCode`.
+    func completeExchange(of deviceCode: String, data: Data, response: URLResponse) throws {
+        // The user cancelled the sign-in or picked another account while the answer was on its way.
+        guard deviceCode == currentDeviceCode else { throw CancellationError() }
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
 
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {

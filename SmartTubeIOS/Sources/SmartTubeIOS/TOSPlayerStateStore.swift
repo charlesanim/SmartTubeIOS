@@ -57,7 +57,7 @@ public final class TOSPlayerStateStore {
     private(set) var vm: TOSPlayerViewModel?
 
     /// Keeps the open player, minimized or not, on the active account.
-    public func updateAuthToken(_ token: String?) { vm?.updateAuthToken(token) }
+    public func updateAuthToken(_ token: String?, account: Int) { vm?.updateAuthToken(token, account: account) }
     public func updateSAPISID(_ sapisid: String?) { vm?.updateSAPISID(sapisid) }
 
     // MARK: - Navigation history (swipe-right / "previous")
