@@ -346,6 +346,11 @@ public final class PlaybackViewModel {
     /// Manages watch-history state: position saving, playback-started ping,
     /// and watchtime segment reporting. See WatchtimeTracker.
     var tracker: WatchtimeTracker
+    /// When true, the current video leaves no watch history or resume position (#94).
+    /// Reset by the next `load(video:)`, so autoplay and next/previous record normally.
+    var isIncognito = false
+    /// Whether the current video may be written to watch history.
+    var recordsHistory: Bool { settings.historyState == .enabled && !isIncognito }
 
     // AVMediaSelectionGroup (forwarded to AudioTrackManager)
     @ObservationIgnored nonisolated var audioSelectionGroup: AVMediaSelectionGroup? {

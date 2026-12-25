@@ -179,13 +179,12 @@ public struct AppSettings: Codable {
     /// Opt-in experiment — has no effect on tvOS.
     public var useTOSPlayerOnMac: Bool
 
-    // Note: there is no `useTOSPlayerOnIOS` setting. The TOS-compliant player is
-    // always used on iOS (PlayerRouter.open(), gated #if os(iOS)) — see
-    // SettingsStore.useTOSPlayerOnIOS, which is a non-persisted, hardcoded-true
-    // property (overridable only by UI test launch arguments). It has no effect
-    // on macOS or tvOS. Automatically falls back to the AVPlayer pipeline for a
-    // given video if the embed reports a fatal error (TOSPlayerStateStore.markFallback
-    // — see TOSPlayerView.onFallback).
+    /// When `true` on iOS, videos open in YouTube's embedded IFrame player instead of
+    /// the AVPlayer-based pipeline. Ads will play. Quality control is unavailable.
+    /// Defaults to `false`. Has no effect on macOS or tvOS — PlayerRouter (`#if os(iOS)`)
+    /// is the only reader. A video the embed can't play falls back to the AVPlayer
+    /// pipeline (TOSPlayerStateStore.markFallback — see TOSPlayerView.onFallback).
+    public var useTOSPlayerOnIOS: Bool
 
     // MARK: Schema version
     /// Persisted schema version. Starts at 1 for newly stored settings.
@@ -321,6 +320,7 @@ public struct AppSettings: Codable {
         #else
         useTOSPlayerOnMac = false
         #endif
+        useTOSPlayerOnIOS = false
         settingsVersion = 1
     }
 }
@@ -395,6 +395,7 @@ extension AppSettings {
         case preferH264
         case iCloudSyncEnabled
         case useTOSPlayerOnMac
+        case useTOSPlayerOnIOS
     }
 
     public init(from decoder: Decoder) throws {
@@ -464,5 +465,6 @@ extension AppSettings {
         preferH264 = c.safeDecode(Bool.self, forKey: .preferH264, default: d.preferH264)
         iCloudSyncEnabled = c.safeDecode(Bool.self, forKey: .iCloudSyncEnabled, default: d.iCloudSyncEnabled)
         useTOSPlayerOnMac = c.safeDecode(Bool.self, forKey: .useTOSPlayerOnMac, default: d.useTOSPlayerOnMac)
+        useTOSPlayerOnIOS = c.safeDecode(Bool.self, forKey: .useTOSPlayerOnIOS, default: d.useTOSPlayerOnIOS)
     }
 }

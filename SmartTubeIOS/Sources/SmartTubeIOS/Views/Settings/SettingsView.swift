@@ -49,6 +49,8 @@ public struct SettingsView: View {
             parentalControlsSection
             #if os(macOS)
             experimentalSection
+            #elseif os(iOS)
+            embeddedPlayerSection
             #endif
             aboutSection
         }
@@ -430,6 +432,24 @@ public struct SettingsView: View {
         } footer: {
             Text(
                 "Uses YouTube's official embedded player instead of the direct stream pipeline. Quality selection is unavailable. Ads will play. Useful for videos that refuse to play via the standard path."
+            )
+        }
+    }
+    #endif
+
+    // MARK: - Embedded player (iOS)
+
+    #if os(iOS)
+    private var embeddedPlayerSection: some View {
+        @Bindable var store = store
+        return Section {
+            Toggle("YouTube Embedded Player (shows ads)", isOn: $store.settings.useTOSPlayerOnIOS)
+                .accessibilityIdentifier("settings.useTOSPlayerOnIOSToggle")
+        } header: {
+            Text("Compatibility")
+        } footer: {
+            Text(
+                "Plays videos in YouTube's own player. Ads will play and quality can't be chosen. Try it if videos refuse to play."
             )
         }
     }

@@ -60,7 +60,9 @@ struct AppEntry: App {
         // methods know to skip Crashlytics.crashlytics() instead of hitting the fatal
         // "default app not configured" error.
         let settingsStore = SettingsStore()
-        CrashlyticsLogger.isEnabled = !settingsStore.settings.disableAnalytics
+        // Without a GoogleService-Info.plist, FirebaseApp.configure() crashes at launch.
+        let hasFirebaseConfig = Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist") != nil
+        CrashlyticsLogger.isEnabled = hasFirebaseConfig && !settingsStore.settings.disableAnalytics
         if CrashlyticsLogger.isEnabled {
             FirebaseApp.configure()
         }

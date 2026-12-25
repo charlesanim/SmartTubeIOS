@@ -13,7 +13,7 @@ private let playerLog = CrashlyticsLogger(category: "Player")
 
 extension PlaybackViewModel {
 
-    public func load(video: Video) {
+    public func load(video: Video, incognito: Bool = false) {
         playerLog.notice(
             "[load] load() called — id=\(video.id) currentVideo=\(self.currentVideo?.id ?? "nil") isLoading=\(self.isLoading) player.item=\(self.player.currentItem != nil)"
         )
@@ -34,6 +34,7 @@ extension PlaybackViewModel {
         // Each duplicate spawns its own loadAsync → its own Crashlytics event storm.
         if currentVideo?.id == video.id, isLoading {
             playerLog.notice("[load] already loading \(video.id) — ignoring duplicate call")
+            if incognito { isIncognito = true }
             return
         }
         CrashlyticsLogger.setVideoContext(id: video.id, title: video.title)
@@ -63,6 +64,7 @@ extension PlaybackViewModel {
             parkedItem.status == .readyToPlay
         {
             playerLog.notice("[fix12] same-video re-open — reusing parked AVPlayerItem for \(video.id)")
+            isIncognito = incognito
             parkedVideoId = nil
             // Cancel the now-useless wkHLS serialExtract started by stop().
             #if canImport(WebKit)
@@ -120,7 +122,7 @@ extension PlaybackViewModel {
         // Report watchtime for the video being replaced before tearing it down.
         // This is the only opportunity when switching via load() directly (e.g. autoplay),
         // since stop()/suspend() are not called in that path.
-        if settings.historyState == .enabled, duration > 0 {
+        if recordsHistory, duration > 0 {
             let pos = self.currentTime
             let dur = self.duration
             let flush = tracker.transition(
@@ -133,9 +135,12 @@ extension PlaybackViewModel {
                 flushPosition: 0, flushDuration: 0)
         }
 
+        // Only now: the flush above belongs to the previous video and its own mode.
+        isIncognito = incognito
+
         // #150: on-device history, kept alongside the account reporting (which YouTube
         // doesn't always credit for device-code sign-in).
-        if settings.historyState == .enabled {
+        if recordsHistory {
             LocalWatchHistoryStore.shared.record(video)
         }
 
@@ -286,7 +291,7 @@ extension PlaybackViewModel {
         playerLog.notice(
             "[suspend] suspend() called — currentVideo=\(self.currentVideo?.id ?? "nil") currentTime=\(Int(self.currentTime))s"
         )
-        if settings.historyState == .enabled, duration > 0 {
+        if recordsHistory, duration > 0 {
             let pos = self.currentTime
             let dur = self.duration
             Task {
@@ -1174,7 +1179,7 @@ extension PlaybackViewModel {
             "[stop] stop() called — currentVideo=\(self.currentVideo?.id ?? "nil") currentTime=\(Int(self.currentTime))s isLoading=\(self.isLoading)"
         )
         // Save watch position before stopping (mirrors VideoStateController)
-        if settings.historyState == .enabled, duration > 0 {
+        if recordsHistory, duration > 0 {
             let pos = self.currentTime
             let dur = self.duration
             Task {

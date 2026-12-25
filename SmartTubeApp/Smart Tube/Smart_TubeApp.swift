@@ -27,7 +27,9 @@ struct SmartTubeTVApp: App {
         // #92: see AppEntry.swift's init() for why order matters here — settingsStore
         // must exist before deciding whether to configure Firebase at all.
         let settingsStore = SettingsStore()
-        CrashlyticsLogger.isEnabled = !settingsStore.settings.disableAnalytics
+        // Without a GoogleService-Info.plist, FirebaseApp.configure() crashes at launch.
+        let hasFirebaseConfig = Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist") != nil
+        CrashlyticsLogger.isEnabled = hasFirebaseConfig && !settingsStore.settings.disableAnalytics
         if CrashlyticsLogger.isEnabled {
             FirebaseApp.configure()
         }
