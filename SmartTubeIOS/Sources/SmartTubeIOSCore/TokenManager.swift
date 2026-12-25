@@ -142,7 +142,12 @@ public actor TokenManager {
         setToken(
             access: access, refresh: account.refreshToken, expiry: expiry, accountName: account.name,
             avatarURL: account.avatarURL)
-        return Self.kcGet(service: service, key: "st_refresh_token") == account.refreshToken
+        return isStored(refreshToken: account.refreshToken)
+    }
+
+    /// Whether the Keychain has this as the active account's token.
+    public func isStored(refreshToken: String) -> Bool {
+        Self.kcGet(service: service, key: "st_refresh_token") == refreshToken
     }
 
     /// Persists the SAPISID cookie to Keychain so it survives app restarts and

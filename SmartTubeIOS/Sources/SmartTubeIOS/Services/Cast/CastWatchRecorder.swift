@@ -25,6 +25,8 @@ final class CastWatchRecorder: RemoteWatchRecorder {
     private let findTrackingURLs: @Sendable (String) async -> PlaybackTrackingURLs?
     private let isEnabled: @MainActor () -> Bool
     private var recording: Recording?
+    /// The load that was playing while the history was off.
+    private var unrecordedLoad: Int?
     /// The last write to `positions`. They run in order, and don't wait for YouTube.
     private var save: Task<Void, Never>?
 
@@ -51,12 +53,23 @@ final class CastWatchRecorder: RemoteWatchRecorder {
     }
 
     func record(_ video: Video, load: Int, position: TimeInterval, duration: TimeInterval?) {
-        if recording?.load != load { recording = isEnabled() ? start(video, load: load) : nil }
-        guard let duration, let recording else { return }
-        if Date().timeIntervalSince(recording.savedAt) >= WatchtimeTracker.checkpointInterval {
-            savePosition(position, duration: duration)
+        guard isEnabled() else {
+            recording = nil
+            unrecordedLoad = load
+            return
         }
-        report { await $0.checkpointIfDue(position: position, duration: duration) }
+        if recording?.load != load { recording = start(video, load: load) }
+        // The screen reports zero when it doesn't know.
+        guard let duration, position > 0 else { return }
+        if unrecordedLoad == load {
+            // What played while the history was off stays out of it.
+            unrecordedLoad = nil
+            report { await $0.recordSeek(to: position, from: 0, duration: duration) }
+        }
+        let isDue = Date().timeIntervalSince(recording?.savedAt ?? .distantPast) >= WatchtimeTracker.checkpointInterval
+        guard isDue || WatchtimeTracker.isNearEnd(position: position, duration: duration) else { return }
+        savePosition(position, duration: duration)
+        report { await $0.checkpoint(position: position, duration: duration) }
     }
 
     func recordSeek(to target: TimeInterval, from position: TimeInterval, duration: TimeInterval?) {

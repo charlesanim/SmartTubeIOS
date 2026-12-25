@@ -273,7 +273,8 @@ public final class WatchtimeTracker {
 
     // MARK: - Android parity helpers
 
-    private nonisolated static func isNearEnd(position: TimeInterval, duration: TimeInterval) -> Bool {
+    /// Whether a video counts as watched from here on.
+    nonisolated public static func isNearEnd(position: TimeInterval, duration: TimeInterval) -> Bool {
         duration > 0 && duration - position < duration * endThresholdFraction
     }
 

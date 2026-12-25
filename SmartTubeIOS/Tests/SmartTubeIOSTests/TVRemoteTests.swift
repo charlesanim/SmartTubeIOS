@@ -368,7 +368,9 @@ private final class FakeRecorder: RemoteWatchRecorder {
     func recordSeek(to target: TimeInterval, from position: TimeInterval, duration: TimeInterval?) {
         log.append("seek \(Int(target))")
     }
-    func finish(position: TimeInterval, duration: TimeInterval?) { log.append("finish \(Int(position))") }
+    func finish(position: TimeInterval, duration: TimeInterval?) {
+        log.append("finish \(Int(position))/\(Int(duration ?? 0))")
+    }
 }
 
 @MainActor
@@ -552,7 +554,7 @@ struct RemotePlaybackControllerTests {
         await waitUntil { controller.status?.position == 50 }
         controller.seek(to: 60)
         controller.disconnect()
-        #expect(recorder.log == ["v 1 50", "seek 60", "finish 60"])
+        #expect(recorder.log == ["v 1 50", "seek 60", "finish 60/100"])
 
         // The YouTube app on a TV keeps its own history.
         _ = await controller.connect(to: "Den") { FakeSession() }
@@ -569,9 +571,9 @@ struct RemotePlaybackControllerTests {
         _ = await controller.connect(to: "Den", youTubeApp: { false }, makeSession: { session })
         controller.load(video)
         session.continuation.yield(.status(RemoteStatus(videoId: "v", state: .paused, position: 50, duration: 100)))
-        session.continuation.yield(.status(RemoteStatus(videoId: "v", state: .idle, position: 100, duration: 100)))
+        session.continuation.yield(.status(RemoteStatus(videoId: "v", state: .idle, position: 100, duration: 101)))
         await waitUntil { controller.status?.state == .idle }
-        #expect(recorder.log == ["v 1 50", "finish 100"])
+        #expect(recorder.log == ["v 1 50", "finish 100/101"])
     }
 
     @Test("Picking another video drops the one that is still being looked up")

@@ -41,8 +41,15 @@ extension AuthService {
     /// Forgets a parked account. The active account is not affected.
     public func removeParkedAccount(id: ParkedAccount.ID) {
         parkedAccounts.removeAll { $0.id == id }
-        let parked = parkedAccounts
-        persist { _, store in store.save(parked) }
+        let (parked, active) = (parkedAccounts, activeAsParked())
+        persist { tokens, store in
+            // `commitAccount` leaves a copy of the active account if it couldn't store it.
+            if let active, await !tokens.isStored(refreshToken: active.refreshToken) {
+                store.save(parked + [active])
+            } else {
+                store.save(parked)
+            }
+        }
     }
 
     /// The part of `switchAccount` that needs no network. Returns false if there is no such account.

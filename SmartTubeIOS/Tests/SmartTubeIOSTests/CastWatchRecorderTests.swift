@@ -57,4 +57,12 @@ struct CastWatchRecorderTests {
         recorder.finish(position: 60, duration: 100)
         #expect(await recorder.savedPosition(of: video.id) == 50)
     }
+
+    @Test("A report without a position keeps the saved one")
+    func ignoresUnknownPosition() async {
+        let recorder = makeRecorder()
+        recorder.record(video, load: 1, position: 50, duration: 100)
+        recorder.record(video, load: 2, position: 0, duration: 100)
+        #expect(await recorder.savedPosition(of: video.id) == 50)
+    }
 }

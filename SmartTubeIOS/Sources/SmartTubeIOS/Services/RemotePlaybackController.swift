@@ -265,7 +265,7 @@ public final class RemotePlaybackController {
                 new.duration = new.duration ?? status?.duration
             }
             // A device that is done with a video may report the beginning as its position.
-            if new.state == .idle { finishRecording(at: new.position > 0 ? new.position : nil) }
+            if new.state == .idle { finishRecording(with: isSameVideo && new.position > 0 ? new : nil) }
             if let id = new.videoId, id != video?.id { video = nil }
             set(new)
             if isDirect, let video, new.state == .playing || new.state == .paused {
@@ -381,9 +381,9 @@ public final class RemotePlaybackController {
         status = nil
     }
 
-    private func finishRecording(at end: TimeInterval? = nil) {
+    private func finishRecording(with end: RemoteStatus? = nil) {
         guard isDirect, video != nil else { return }
-        recorder?.finish(position: end ?? position(), duration: status?.duration)
+        recorder?.finish(position: end?.position ?? position(), duration: (end ?? status)?.duration)
     }
 
     public func togglePlayback() {
