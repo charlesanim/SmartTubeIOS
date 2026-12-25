@@ -809,6 +809,8 @@ public struct TOSPlayerView: View {
                 Label("Comments", systemImage: "bubble.left.and.bubble.right")
             }
             .accessibilityIdentifier("tosPlayer.moreMenu.commentsRow")
+            // Runs each time the menu opens, so counts that failed to load get another chance.
+            .onAppear { loadVoteCounts(vm: vm) }
 
             if vm.liveChat.isAvailable(for: vm.videoId) {
                 Button {
@@ -852,8 +854,12 @@ public struct TOSPlayerView: View {
         // Swiping to another video replaces `vm` but keeps this view.
         .task(id: vm.videoId) { await vm.liveChat.checkAvailability(videoId: vm.videoId) }
         .task(id: store.settings.voteCountsEnabled ? vm.videoId : nil) {
-            if store.settings.voteCountsEnabled { vm.voteCounts.load(videoId: vm.videoId) }
+            loadVoteCounts(vm: vm)
         }
+    }
+
+    private func loadVoteCounts(vm: TOSPlayerViewModel) {
+        if store.settings.voteCountsEnabled { vm.voteCounts.load(videoId: vm.videoId) }
     }
 
     private func voteLabel(_ title: String, count: String?) -> String {
