@@ -1,0 +1,152 @@
+import Foundation
+import Testing
+
+@testable import SmartTubeIOS
+@testable import SmartTubeIOSCore
+
+@Suite("LiveChatParser")
+struct LiveChatParserTests {
+
+    private func json(_ text: String) throws -> [String: Any] {
+        try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+    }
+
+    private func next(chat: String) throws -> [String: Any] {
+        try json(
+            #"{"contents":{"twoColumnWatchNextResults":{"conversationBar":{"liveChatRenderer":\#(chat)}}}}"#)
+    }
+
+    @Test("Finds the token of a live chat, but not of a replay")
+    func token() throws {
+        let continuations = #""continuations":[{"reloadContinuationData":{"continuation":"T1"}}]"#
+        #expect(LiveChatParser.token(from: try next(chat: "{\(continuations)}")) == "T1")
+        #expect(LiveChatParser.token(from: try next(chat: #"{"isReplay":true,\#(continuations)}"#)) == nil)
+        #expect(LiveChatParser.token(from: try json("{}")) == nil)
+    }
+
+    @Test("Reads messages, emoji, the pinned banner and the next poll")
+    func page() throws {
+        let page = LiveChatParser.page(
+            from: try json(
+                #"""
+                {"continuationContents":{"liveChatContinuation":{
+                  "continuations":[{"invalidationContinuationData":
+                    {"timeoutMs":10000,"continuation":"T2","invalidationId":{"topic":"x"}}}],
+                  "actions":[
+                    {"addChatItemAction":{"item":{"liveChatTextMessageRenderer":{
+                      "id":"1","authorName":{"simpleText":"Ann"},
+                      "authorPhoto":{"thumbnails":[{"url":"https://a/s"},{"url":"https://a/l"}]},
+                      "message":{"runs":[{"text":"hi "},{"emoji":{"emojiId":"😀","shortcuts":[":grin:"]}},
+                        {"emoji":{"emojiId":"UC/1","isCustomEmoji":true,"shortcuts":[":wave:"]}}]}}}}},
+                    {"addBannerToLiveChatCommand":{"bannerRenderer":{"liveChatBannerRenderer":{"contents":
+                      {"liveChatTextMessageRenderer":{"id":"2","authorName":{"simpleText":"Host"},
+                        "message":{"runs":[{"text":"Welcome"}]}}}}}}},
+                    {"addChatItemAction":{"item":{"liveChatMembershipItemRenderer":{"id":"3"}}}},
+                    {"removeChatItemAction":{"targetItemId":"1"}}
+                  ]}}}
+                """#))
+        #expect(
+            page.messages == [
+                LiveChatMessage(
+                    id: "1", author: "Ann", authorAvatarURL: URL(string: "https://a/l"), text: "hi 😀:wave:"),
+                LiveChatMessage(id: "2", author: "Host", authorAvatarURL: nil, text: "Welcome"),
+            ])
+        #expect(page.continuation == "T2")
+        #expect(page.pollDelay == .seconds(10))
+    }
+
+    @Test("A response without a continuation ends the session")
+    func endOfSession() throws {
+        #expect(
+            LiveChatParser.page(from: try json("{}"))
+                == LiveChatPage(messages: [], continuation: nil, pollDelay: nil))
+    }
+}
+
+// MARK: - Controller
+
+/// Replays scripted answers. When the script runs out, the video has no live chat, which ends `run`.
+private actor ScriptedChat: LiveChatFetching {
+    private var pages: [Result<LiveChatPage, URLError>]
+    private(set) var delays: [Duration] = []
+
+    init(_ pages: [Result<LiveChatPage, URLError>]) { self.pages = pages }
+
+    func fetchLiveChatToken(videoId: String) throws -> String? { pages.isEmpty ? nil : "start" }
+    func fetchLiveChat(continuation: String) throws -> LiveChatPage { try pages.removeFirst().get() }
+    func recordSleep(_ delay: Duration) { delays.append(delay) }
+}
+
+@MainActor
+@Suite("LiveChatController")
+struct LiveChatControllerTests {
+
+    private func page(_ ids: [String], next: String?, delay: Duration? = .seconds(3)) -> LiveChatPage {
+        LiveChatPage(
+            messages: ids.map { LiveChatMessage(id: $0, author: "a", authorAvatarURL: nil, text: $0) },
+            continuation: next, pollDelay: delay)
+    }
+
+    private func run(
+        _ pages: [Result<LiveChatPage, URLError>]
+    ) async -> (LiveChatController, [Duration]) {
+        let chat = ScriptedChat(pages)
+        let controller = LiveChatController(api: chat, sleep: { await chat.recordSleep($0) })
+        await controller.run(videoId: "v")
+        return (controller, await chat.delays)
+    }
+
+    @Test("Waits as long as YouTube asks, reconnects after a session ends, and skips repeats")
+    func pollsAndReconnects() async {
+        let (controller, delays) = await run([
+            .success(page(["1", "2"], next: "b")),
+            .success(page(["3"], next: nil)),
+            .success(page(["2", "3", "4"], next: nil)),
+        ])
+        #expect(controller.messages.map(\.id) == ["1", "2", "3", "4"])
+        #expect(delays == [.seconds(3), .seconds(5), .seconds(5)])
+        #expect(controller.state == .unavailable)
+    }
+
+    @Test("Errors back off from 1 s and a good poll resets the delay")
+    func backsOff() async {
+        let failure = Result<LiveChatPage, URLError>.failure(URLError(.notConnectedToInternet))
+        let (_, delays) = await run([
+            failure, failure, failure, .success(page([], next: "b")), failure,
+        ])
+        #expect(delays == [.seconds(1), .seconds(2), .seconds(4), .seconds(3), .seconds(1)])
+    }
+
+    @Test("The error delay stops growing at 30 s")
+    func backoffIsCapped() {
+        var backoff = LiveChatBackoff()
+        let delays = (0..<7).map { _ in backoff.nextDelay() }
+        #expect(delays.suffix(2) == [.seconds(30), .seconds(30)])
+    }
+
+    @Test("A zero poll delay cannot cause a busy loop")
+    func enforcesMinimumDelay() async {
+        let (_, delays) = await run([
+            .success(page([], next: "b", delay: .zero)), .success(page([], next: nil)),
+        ])
+        #expect(delays.first == .seconds(1))
+    }
+
+    @Test("Only the newest messages are kept")
+    func trimsHistory() async {
+        let ids = (0..<250).map(String.init)
+        let (controller, _) = await run([.success(page(ids, next: nil))])
+        #expect(controller.messages.count == LiveChatController.maxMessages)
+        #expect(controller.messages.last?.id == "249")
+    }
+
+    @Test("Cancelling stops the polling")
+    func cancellation() async {
+        let chat = ScriptedChat([.success(page(["1"], next: "b")), .success(page(["2"], next: "c"))])
+        let controller = LiveChatController(api: chat, sleep: { _ in throw CancellationError() })
+        let task = Task { await controller.run(videoId: "v") }
+        task.cancel()
+        await task.value
+        #expect(!controller.messages.map(\.id).contains("2"))
+    }
+}

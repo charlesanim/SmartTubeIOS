@@ -68,6 +68,7 @@ public struct TOSPlayerView: View {
     /// mirrors PlayerView.showCommentsSheet, but doesn't need to survive
     /// minimize-to-mini-player like the vm-owned properties above.
     @State private var showCommentsSheet = false
+    @State private var showLiveChat = false
     /// Drives `chaptersOverlay` (see moreButton's Chapters row) — same rationale as
     /// showCommentsSheet above (#10).
     @State private var showChaptersSheet = false
@@ -351,6 +352,15 @@ public struct TOSPlayerView: View {
                         commentsOverlay(vm: vm)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                             .animation(.easeOut(duration: 0.2), value: showCommentsSheet)
+                    }
+
+                    // MARK: Live chat (triggered from moreButton)
+                    if showLiveChat {
+                        LiveChatOverlayView(
+                            chat: vm.liveChat, videoId: vm.videoId, onDismiss: { showLiveChat = false }
+                        )
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .animation(.easeOut(duration: 0.2), value: showLiveChat)
                     }
 
                     // MARK: Chapters overlay (triggered from moreButton)
@@ -799,6 +809,15 @@ public struct TOSPlayerView: View {
                 Label("Comments", systemImage: "bubble.left.and.bubble.right")
             }
             .accessibilityIdentifier("tosPlayer.moreMenu.commentsRow")
+
+            if video.isLive {
+                Button {
+                    showLiveChat = true
+                } label: {
+                    Label("Live Chat", systemImage: AppSymbol.liveChat)
+                }
+                .accessibilityIdentifier("tosPlayer.moreMenu.liveChatRow")
+            }
 
             if !vm.chapters.isEmpty {
                 Button {

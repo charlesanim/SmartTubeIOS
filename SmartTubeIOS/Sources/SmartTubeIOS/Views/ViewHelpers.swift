@@ -142,6 +142,7 @@ enum AppSymbol {
     static let nextChapter = "forward.end.alt.fill"
     static let thumbsUp = "hand.thumbsup"
     static let thumbsDown = "hand.thumbsdown"
+    static let liveChat = "message"
 
     // MARK: - Actions
     static let checkmark = "checkmark"

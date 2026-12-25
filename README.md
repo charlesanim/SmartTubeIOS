@@ -61,7 +61,7 @@ Inspired by the original [SmartTube Android app](https://github.com/yuliskov/Sma
 - Video downloads with live-activity progress; Downloads screen in Library
 - WatchTime reporting and Like / Dislike support, with counts from Return YouTube Dislike
 - VPN / IP-block detection with a clear, non-retrying error banner
-- Comments, Stats for Nerds
+- Comments, live chat, Stats for Nerds
 
 ### Platforms
 - **iPhone & iPad** — iOS 17+
