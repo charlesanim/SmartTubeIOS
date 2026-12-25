@@ -31,7 +31,10 @@ final class LiveChatController {
 
     private(set) var state: State = .connecting
     private(set) var messages: [LiveChatMessage] = []
+    /// The message a host pinned, which stays while `messages` moves on.
+    private(set) var pinned: LiveChatMessage?
 
+    private var pinnedBannerId: String?
     private var seenIds: Set<String> = []
     /// `seenIds` from oldest to newest.
     private var seenOrder: [String] = []
@@ -75,6 +78,7 @@ final class LiveChatController {
     func run(videoId: String) async {
         // Also for the same video: messages may have been removed while nobody was listening.
         messages = []
+        pinned = nil
         seenIds = []
         seenOrder = []
         state = .connecting
@@ -99,19 +103,26 @@ final class LiveChatController {
         }
     }
 
-    /// Runs one chat session. Returns whether any poll succeeded before it ended.
+    /// Runs one chat session. Returns whether it delivered anything before it ended.
     private func follow(token: String, backoff: inout LiveChatBackoff) async throws -> Bool {
         var next: String? = token
         var connected = false
+        var isFirstPage = true
         while let current = next {
             let page = try await api.fetchLiveChat(continuation: current)
             try Task.checkCancellation()
+            // A new session starts with the current pin, if there still is one.
+            if isFirstPage { pinned = nil }
+            isFirstPage = false
             page.events.forEach(apply)
             next = page.continuation
+            // An empty last page isn't a sign that the chat works, so the delay keeps growing.
+            if next != nil || !page.events.isEmpty {
+                connected = true
+                state = .live
+                backoff.reset()
+            }
             guard next != nil else { break }
-            connected = true
-            state = .live
-            backoff.reset()
             try await sleep(max(page.pollDelay ?? Self.reconnectDelay, Self.minPollDelay))
         }
         return connected
@@ -120,8 +131,17 @@ final class LiveChatController {
     private func apply(_ event: LiveChatEvent) {
         switch event {
         case .message(let message): append(message)
-        case .removeMessage(let id): messages.removeAll { $0.id == id }
-        case .removeMessages(let author): messages.removeAll { $0.authorChannelId == author }
+        case .removeMessage(let id):
+            messages.removeAll { $0.id == id }
+            if pinned?.id == id { pinned = nil }
+        case .removeMessages(let author):
+            messages.removeAll { $0.authorChannelId == author }
+            if pinned?.authorChannelId == author { pinned = nil }
+        case .pin(let message, let bannerId):
+            pinned = message
+            pinnedBannerId = bannerId
+        case .unpin(let bannerId):
+            if bannerId == nil || bannerId == pinnedBannerId { pinned = nil }
         }
     }
 

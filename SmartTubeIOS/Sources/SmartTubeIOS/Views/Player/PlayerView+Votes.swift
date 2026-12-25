@@ -34,7 +34,7 @@ extension PlayerView {
             .foregroundStyle(.secondary)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(votes.summary)
-            .accessibilityIdentifier("player.moreMenu.voteCountsRow")
+            .accessibilityIdentifier(AccessibilityID.Player.voteCountsRow)
             Divider()
         }
     }
@@ -58,7 +58,7 @@ extension PlayerView {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("player.moreMenu.likeRow")
+                .accessibilityIdentifier(AccessibilityID.Player.likeRow)
                 #if os(tvOS)
                 .background(moreMenuFocusedRow == .like ? Color.gray.opacity(0.35) : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -81,7 +81,7 @@ extension PlayerView {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("player.moreMenu.dislikeRow")
+                .accessibilityIdentifier(AccessibilityID.Player.dislikeRow)
                 #if os(tvOS)
                 .background(moreMenuFocusedRow == .dislike ? Color.gray.opacity(0.35) : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
