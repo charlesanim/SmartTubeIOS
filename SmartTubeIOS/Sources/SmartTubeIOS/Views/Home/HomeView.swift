@@ -138,7 +138,8 @@ public struct HomeView: View {
                 selectedSection = first
             }
         }
-        .task(id: auth.accessToken) {
+        // Also when only the account changes: its token arrives later.
+        .task(id: [auth.accessToken, String(auth.accountSession)]) {
             sectionVM.setSettingsProvider(store)
             await homeVM.updateAuthToken(auth.accessToken, account: auth.accountSession)
             await sectionVM.updateAuthToken(auth.accessToken)

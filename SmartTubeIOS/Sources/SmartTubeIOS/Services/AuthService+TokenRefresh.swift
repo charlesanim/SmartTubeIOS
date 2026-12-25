@@ -45,5 +45,9 @@ extension AuthService {
         isSignedIn = accessToken != nil
         saveToKeychain()
         scheduleProactiveRefresh()
+        if needsAccountSetup, isSignedIn {
+            needsAccountSetup = false
+            Task { await setUpActiveAccount() }
+        }
     }
 }

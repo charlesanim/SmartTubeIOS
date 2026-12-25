@@ -80,6 +80,8 @@ public final class AuthService {
     /// The last queued Keychain write; see `persist`.
     @ObservationIgnored var lastWrite: Task<Void, Never>?
     @ObservationIgnored var webSessionCleanup: Task<Void, Never>?
+    /// A switch happened offline, so the profile and cookies are fetched once a token arrives.
+    @ObservationIgnored var needsAccountSetup = false
 
     var credentialsFetcher = YouTubeClientCredentialsFetcher()
     // `openid` scope: required so that the token exchange response includes an id_token whose
@@ -118,7 +120,7 @@ public final class AuthService {
         self.parkedAccountStore = parkedAccountStore
         parkedAccounts = parkedAccountStore.load()
         loadFromKeychain()
-        removeActiveFromParked()
+        reconcileParkedAccounts()
         // UI-testing override: treat the session as signed-in so the home feed
         // renders its full shelves (including the injected Shorts row) without
         // requiring real keychain credentials.
@@ -277,6 +279,7 @@ public final class AuthService {
         tokenExpiry = nil
         accountName = nil
         accountAvatarURL = nil
+        needsAccountSetup = false
         resetChannels()
     }
 

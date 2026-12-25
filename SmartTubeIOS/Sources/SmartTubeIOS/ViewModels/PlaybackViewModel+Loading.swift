@@ -596,6 +596,7 @@ extension PlaybackViewModel {
             // --- Cache-first load ---
             // Check VideoPreloadCache for all data types. Fresh hits skip the network
             // call entirely; partial hits fill only the missing pieces in parallel.
+            let accountSession = await VideoPreloadCache.shared.accountSession
             let cached = await VideoPreloadCache.shared.consume(videoId: video.id)
             // Log the full cache verdict as a single breadcrumb so wrong-video / prefetch-race
             // scenarios are immediately visible in Firebase reports.
@@ -639,9 +640,10 @@ extension PlaybackViewModel {
             // Everything the fallback clients need too. YouTube usually gives the iOS client
             // no stream URLs, so the fetch below throws and one of them plays the video.
             let sponsorCached = applyCachedSponsorSegments(cached, for: video)
-            phase2Input = Phase2Input(
-                videoId: video.id, cached: cached, trackingURLs: cachedTrackingURLs,
+            let phase2Input = Phase2Input(
+                videoId: video.id, accountSession: accountSession, cached: cached, trackingURLs: cachedTrackingURLs,
                 authTrackingTask: authTrackingTask, sponsorCached: sponsorCached)
+            self.phase2Input = phase2Input
             await loadSavedPosition(for: video)
 
             // Fetch player info using the iOS client (unauthenticated).
@@ -705,7 +707,8 @@ extension PlaybackViewModel {
                         throw error
                     }
                 }
-                await VideoPreloadCache.shared.store(playerInfo: info, for: video.id)
+                await VideoPreloadCache.shared.store(
+                    playerInfo: info, for: video.id, session: accountSession)
             }
             // BUG-005 fix: guard against rapid navigation — if the user navigated away while we
             // were awaiting the player info, discard this result rather than overwrite ViewModel state.
@@ -1079,21 +1082,8 @@ extension PlaybackViewModel {
 
             // Phase 2 as a cancellable utility Task. Cancelled on the next load()
             // or stop() so stale network callbacks never write to a new video's state.
-            let p2Cached = cached
-            let p2Info = info
-            let p2CachedTracking = cachedTrackingURLs
-            let p2AuthTask = authTrackingTask
-            let p2SponsorCached = sponsorCached
-            let p2Video = video
             phase2Task = Task(priority: .utility) { [weak self] in
-                await self?.loadAsyncPhase2(
-                    video: p2Video,
-                    cached: p2Cached,
-                    info: p2Info,
-                    cachedTrackingURLs: p2CachedTracking,
-                    authTrackingTask: p2AuthTask,
-                    sponsorCached: p2SponsorCached
-                )
+                await self?.loadAsyncPhase2(video: video, info: info, input: phase2Input)
             }
         } catch {
             isLoading = false
@@ -1293,6 +1283,8 @@ extension PlaybackViewModel {
     /// What Phase 2 needs besides the `PlayerInfo` of the stream that plays.
     struct Phase2Input {
         let videoId: String
+        /// The `VideoPreloadCache.accountSession` that the data below was requested in.
+        var accountSession: Int?
         var cached = CachedVideoData(
             playerInfo: nil, trackingURLs: nil, nextInfo: nil, endCards: nil, sponsorSegments: nil,
             deArrowBranding: nil, staleFields: [])
@@ -1306,18 +1298,14 @@ extension PlaybackViewModel {
     /// Fetches data that is not needed to start AVPlayer: related videos, end cards,
     /// SponsorBlock segments (cache miss only), tracking URLs, and neighbour prefetch.
     /// All property assignments happen on @MainActor because PlaybackViewModel is @MainActor.
-    func loadAsyncPhase2(
-        video: Video,
-        cached: CachedVideoData,
-        info: PlayerInfo,
-        cachedTrackingURLs: PlaybackTrackingURLs?,
-        authTrackingTask: Task<PlaybackTrackingURLs?, Never>?,
-        sponsorCached: Bool
-    ) async {
+    func loadAsyncPhase2(video: Video, info: PlayerInfo, input: Phase2Input) async {
+        let (cached, authTrackingTask) = (input.cached, input.authTrackingTask)
+        let currentSession = await VideoPreloadCache.shared.accountSession
+        let accountSession = input.accountSession ?? currentSession
         guard !Task.isCancelled else { return }
 
         // --- SponsorBlock cache miss or stale ---
-        if !sponsorCached, settings.sponsorBlockEnabled {
+        if !input.sponsorCached, settings.sponsorBlockEnabled {
             let channelIsExcluded =
                 video.channelId.map {
                     settings.sponsorBlockExcludedChannels.keys.contains($0)
@@ -1368,26 +1356,21 @@ extension PlaybackViewModel {
             // Stale cache hit: stale data was already returned by consume() — revalidate silently in background.
             // Full miss: live blocking fetch so relatedVideos is populated before the panel opens.
             let nextInfo: NextInfo?
-            let session = await VideoPreloadCache.shared.accountSession
-            if let cachedNext = cached.nextInfo, !cached.staleFields.contains(.nextInfo) {
+            let isSameAccount = await VideoPreloadCache.shared.accountSession == accountSession
+            if let cachedNext = cached.nextInfo, isSameAccount, !cached.staleFields.contains(.nextInfo) {
                 playerLog.notice("cache HIT: nextInfo chapters=\(cachedNext.chapters.count) (skipping network)")
                 nextInfo = cachedNext
-            } else if let staleNext = cached.nextInfo, cached.staleFields.contains(.nextInfo) {
+            } else if let staleNext = cached.nextInfo, isSameAccount, cached.staleFields.contains(.nextInfo) {
                 playerLog.notice(
                     "SWR: nextInfo stale chapters=\(staleNext.chapters.count) — using cached, revalidating in background"
                 )
                 nextInfo = staleNext
                 let videoId = video.id
                 Task(priority: .background) { [api = self.api] in
-                    if let fresh = try? await api.fetchNextInfo(videoId: videoId) {
-                        await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId, session: session)
-                    }
+                    _ = await VideoPreloadCache.shared.fetchNextInfo(videoId: videoId, using: api)
                 }
             } else {
-                nextInfo = try? await api.fetchNextInfo(videoId: video.id)
-                if let nextInfo {
-                    await VideoPreloadCache.shared.store(nextInfo: nextInfo, for: video.id, session: session)
-                }
+                nextInfo = await VideoPreloadCache.shared.fetchNextInfo(videoId: video.id, using: api)
             }
 
             guard !Task.isCancelled else { return }
@@ -1482,16 +1465,20 @@ extension PlaybackViewModel {
 
         // --- Tracking URLs ---
         let resolvedTrackingURLs: PlaybackTrackingURLs?
-        if let cachedTracking = cachedTrackingURLs {
+        if let cachedTracking = input.trackingURLs {
             resolvedTrackingURLs = cachedTracking
             playerLog.notice("cache HIT: trackingURLs")
         } else {
             resolvedTrackingURLs = await authTrackingTask?.value ?? info.trackingURLs
-            await VideoPreloadCache.shared.store(trackingURLs: resolvedTrackingURLs, for: video.id)
+            await VideoPreloadCache.shared.store(
+                trackingURLs: resolvedTrackingURLs, for: video.id, session: accountSession)
         }
+        let isSameAccount = await VideoPreloadCache.shared.accountSession == accountSession
         guard !Task.isCancelled else { return }
-        tracker.setTrackingURLs(resolvedTrackingURLs)
-        playerLog.notice("activeTrackingURLs resolved: \(resolvedTrackingURLs != nil ? "account-bound" : "none")")
+        // After a switch these URLs would report to the previous account.
+        if isSameAccount { tracker.setTrackingURLs(resolvedTrackingURLs) }
+        playerLog.notice(
+            "activeTrackingURLs resolved: \(isSameAccount && resolvedTrackingURLs != nil ? "account-bound" : "none")")
 
         // BUG-015 fix: read currentAuthToken per-prefetch-call so a token refresh mid-loop
         // uses the fresh token rather than a stale snapshot captured before the loop starts.

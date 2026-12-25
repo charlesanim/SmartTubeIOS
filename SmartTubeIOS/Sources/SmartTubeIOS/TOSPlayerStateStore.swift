@@ -56,6 +56,10 @@ public final class TOSPlayerStateStore {
     // all consumers (TOSPlayerView, TOSMiniPlayerView) are in the same module.
     private(set) var vm: TOSPlayerViewModel?
 
+    /// Keeps the open player, minimized or not, on the active account.
+    public func updateAuthToken(_ token: String?) { vm?.updateAuthToken(token) }
+    public func updateSAPISID(_ sapisid: String?) { vm?.updateSAPISID(sapisid) }
+
     // MARK: - Navigation history (swipe-right / "previous")
     //
     // Pushed in play(video:api:) whenever a *different* video is opened while one
