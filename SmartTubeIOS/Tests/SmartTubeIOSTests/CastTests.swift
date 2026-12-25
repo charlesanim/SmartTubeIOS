@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import Foundation
 import Testing
 
@@ -480,6 +481,20 @@ struct CastSessionTests {
         // Later on, an error is final.
         await device.receiveMedia("MEDIA_STATUS", session: 2, state: "IDLE")
         #expect(await events.next() == .loadFailed(id: 1))
+        await session.disconnect()
+    }
+
+    @Test("A video that someone stops before it plays hasn't started", arguments: ["CANCELLED", "INTERRUPTED"])
+    func cancelledStart(reason: String) async throws {
+        let device = FakeDevice()
+        let session = makeSession(device)
+        try await session.connect()
+        var events = session.events.makeAsyncIterator()
+        _ = await events.next()
+        await session.send(.load(videoId: "v", position: 0, id: 1))
+        await device.receiveMedia("MEDIA_STATUS", request: 2, state: "IDLE", idleReason: reason)
+        #expect(await events.next() == .loadFailed(id: 1))
+        #expect(await !session.waitForStart())
         await session.disconnect()
     }
 

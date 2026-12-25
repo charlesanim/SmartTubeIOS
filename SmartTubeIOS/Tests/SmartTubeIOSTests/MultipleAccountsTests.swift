@@ -46,6 +46,20 @@ struct MultipleAccountsTests {
         auth.parkedAccounts.forEach { auth.removeParkedAccount(id: $0.id) }
     }
 
+    @Test("The copy of an account that couldn't be stored stays until signing out")
+    func keepsUnstoredCopy() async {
+        let auth = makeAuth()
+        let store = ParkedAccountStore(keychainService: service)
+        signIn(auth, gaiaId: "1", name: "Ann")  // Never committed, so its token isn't stored.
+        auth.removeParkedAccount(id: "2")
+        await auth.lastWrite?.value
+        #expect(store.load().map(\.refreshToken) == ["refresh-Ann"])
+        auth.clearSession()
+        auth.clearKeychain()
+        await auth.lastWrite?.value
+        #expect(store.load().isEmpty)
+    }
+
     @Test("Adding an account parks the current one")
     func addingParks() {
         let auth = makeAuth()

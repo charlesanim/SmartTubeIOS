@@ -103,7 +103,7 @@ public final class PlayerStateStore {
 
     // MARK: - Init
 
-    public init(api: InnerTubeAPI) {
+    public init(api: InnerTubeAPI, settingsStore: SettingsStore) {
         let vm = PlaybackViewModel(api: api)
         self.vm = vm
         let hostView = PersistentPlayerHostView()
@@ -111,7 +111,8 @@ public final class PlayerStateStore {
         self.playerHostView = hostView
         self.remote = RemotePlaybackController(
             castSource: YouTubeCastStreamSource(api: api),
-            recorder: CastWatchRecorder(api: api) { vm.settings.historyState == .enabled })
+            // The view model only gets its settings once it plays something.
+            recorder: CastWatchRecorder(api: api) { settingsStore.settings.historyState == .enabled })
     }
 
     // MARK: - Actions

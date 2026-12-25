@@ -35,20 +35,27 @@ final class CastBrowser {
     private(set) var devices: [CastDevice] = []
     private(set) var isDenied = false
     private var browser: NWBrowser?
+    /// Goes up with every start and stop, since results of an earlier search can arrive late.
+    private var search = 0
 
     func start() {
         guard browser == nil else { return }
+        search += 1
+        let current = search
         // Must match NSBonjourServices in Info.plist.
         let new = NWBrowser(for: .bonjourWithTXTRecord(type: "_googlecast._tcp", domain: nil), using: .tcp)
         new.browseResultsChangedHandler = { [weak self] results, _ in
             let found = results.compactMap(CastDevice.init)
-            Task { @MainActor in self?.show(found) }
+            Task { @MainActor in self?.show(found, from: current) }
         }
         new.stateUpdateHandler = { [weak self] state in
+            if case .ready = state {
+                Task { @MainActor in self?.setDenied(false, from: current) }
+            }
             guard case .waiting(let error) = state else { return }
             browserLog.error("search is waiting: \(String(describing: error), privacy: .public)")
             guard case .dns(let code) = error, code == Self.policyDenied else { return }
-            Task { @MainActor in self?.isDenied = true }
+            Task { @MainActor in self?.setDenied(true, from: current) }
         }
         new.start(queue: .main)
         browser = new
@@ -57,9 +64,18 @@ final class CastBrowser {
     func stop() {
         browser?.cancel()
         browser = nil
+        search += 1
+        // Devices may be gone by the next search.
+        devices = []
+        isDenied = false
     }
 
-    private func show(_ found: [CastDevice]) {
+    private func setDenied(_ isDenied: Bool, from search: Int) {
+        if search == self.search { self.isDenied = isDenied }
+    }
+
+    private func show(_ found: [CastDevice], from search: Int) {
+        guard search == self.search else { return }
         isDenied = false
         // A device is found once per network interface.
         let byID = Dictionary(grouping: found, by: \.id).compactMapValues(\.first)

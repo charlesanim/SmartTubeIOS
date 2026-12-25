@@ -39,6 +39,8 @@ public final class WatchtimeTracker {
     // MARK: - Private state
 
     private let api: InnerTubeAPI
+    /// False when the owner saves the positions itself.
+    private let savesPositions: Bool
 
     public private(set) var videoId: String = ""
     private var cpn: String = ""
@@ -55,8 +57,9 @@ public final class WatchtimeTracker {
 
     // MARK: - Init
 
-    public init(api: InnerTubeAPI) {
+    public init(api: InnerTubeAPI, savesPositions: Bool = true) {
         self.api = api
+        self.savesPositions = savesPositions
     }
 
     // MARK: - Transition (load → new video)
@@ -84,7 +87,7 @@ public final class WatchtimeTracker {
         let oldURLs = trackingURLs
         let oldSegStart = segmentStart
         let oldDidReportFinal = didReportFinal
-        let api = self.api
+        let (api, savesPositions) = (self.api, self.savesPositions)
 
         // Reset to new session synchronously — no race with the returned closure.
         videoId = newVideoId
@@ -106,7 +109,10 @@ public final class WatchtimeTracker {
             trackerLog.notice(
                 "transition flush: videoId=\(oldVideoId, privacy: .public) st=\(Int(segStart))s et=\(Int(flushPosition))s final=\(isFinal, privacy: .public)"
             )
-            await VideoStateStore.shared.save(videoId: oldVideoId, position: flushPosition, duration: flushDuration)
+            if savesPositions {
+                await VideoStateStore.shared.save(
+                    videoId: oldVideoId, position: flushPosition, duration: flushDuration)
+            }
             // The playback ping must precede the watchtime ping — YouTube ignores
             // standalone watchtime pings.
             await api.reportPlaybackStarted(
@@ -214,7 +220,9 @@ public final class WatchtimeTracker {
             recordOpenedAt = Date()
         }
 
-        await VideoStateStore.shared.save(videoId: vid, position: position, duration: duration)
+        if savesPositions {
+            await VideoStateStore.shared.save(videoId: vid, position: position, duration: duration)
+        }
 
         if needsNewRecord || isFinal {
             trackerLog.notice(
@@ -238,7 +246,9 @@ public final class WatchtimeTracker {
 
     /// Flushes the segment before a seek and starts the next segment at the target.
     /// This mirrors Android SmartTube's onSeekPositionChanged history update.
-    public func recordSeek(to targetPosition: TimeInterval, from currentPosition: TimeInterval, duration: TimeInterval) async {
+    public func recordSeek(
+        to targetPosition: TimeInterval, from currentPosition: TimeInterval, duration: TimeInterval
+    ) async {
         guard !videoId.isEmpty, duration > 0 else { return }
         if didReportFinal {
             // Rewatching after the final ping (Loop replays via seekTo(0), or a seek back out of
@@ -263,7 +273,8 @@ public final class WatchtimeTracker {
 
     // MARK: - Android parity helpers
 
-    private nonisolated static func isNearEnd(position: TimeInterval, duration: TimeInterval) -> Bool {
+    /// Whether a video counts as watched from here on.
+    nonisolated public static func isNearEnd(position: TimeInterval, duration: TimeInterval) -> Bool {
         duration > 0 && duration - position < duration * endThresholdFraction
     }
 

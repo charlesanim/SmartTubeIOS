@@ -55,6 +55,11 @@ extension AuthService {
     }
 
     func clearKeychain() {
-        persist { tokens, _ in await tokens.clearToken() }
+        let parked = parkedAccounts
+        persist { tokens, store in
+            await tokens.clearToken()
+            // Drops the copy of the active account that a failed `commitAccount` leaves.
+            store.save(parked)
+        }
     }
 }
