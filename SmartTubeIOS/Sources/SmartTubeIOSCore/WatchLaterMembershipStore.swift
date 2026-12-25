@@ -70,6 +70,14 @@ public final class WatchLaterMembershipStore {
         persist()
     }
 
+    /// Forgets everything, for when another account becomes active.
+    public func reset() {
+        videoIds = []
+        savedAt = [:]
+        savedVideos = [:]
+        persist()
+    }
+
     /// A video saved this session, as it should appear in the Watch Later list.
     public func savedVideo(_ videoId: String) -> Video? {
         savedVideos[videoId]

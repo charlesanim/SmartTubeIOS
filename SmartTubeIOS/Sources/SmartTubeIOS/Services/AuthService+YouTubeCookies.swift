@@ -36,12 +36,16 @@ extension AuthService {
             return
         }
 
+        // The user may switch accounts during these requests; answers for the old one are dropped.
+        let account = refreshToken
+
         authLog.notice("[cookies] Fetching YouTube web session cookies for SAPISIDHASH auth")
 
         // Diagnostic + gaiaId extraction: tokeninfo returns `sub` (numeric Gaia ID) when `openid`
         // scope is present. Required for the MultiBearer Multilogin request format.
         if let infoURL = URL(string: "https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=\(token)"),
-            let (infoData, _) = try? await URLSession.shared.data(from: infoURL)
+            let (infoData, _) = try? await URLSession.shared.data(from: infoURL),
+            refreshToken == account
         {
             let infoStr = String(data: infoData, encoding: .utf8) ?? "<non-UTF8>"
             authLog.notice("[cookies] tokeninfo=\(infoStr)")
@@ -50,6 +54,7 @@ extension AuthService {
                 let sub = infoJSON["sub"] as? String, !sub.isEmpty
             {
                 gaiaId = sub
+                Task { await tokenManager.setGaiaId(sub) }
                 authLog.notice("[cookies] gaiaId=\(sub) — MultiBearer Multilogin enabled")
             } else {
                 authLog.notice("[cookies] gaiaId not in tokeninfo — token missing openid scope; need re-sign-in")
@@ -98,6 +103,8 @@ extension AuthService {
             authLog.notice("[cookies] MergeSession request failed: \(error.localizedDescription)")
             return
         }
+
+        guard refreshToken == account else { return }
 
         // Step 3 — read SAPISID from shared cookie storage
         let ytURL = URL(string: "https://www.youtube.com")!
@@ -152,6 +159,7 @@ extension AuthService {
             authLog.notice("[cookies] Multilogin request failed: \(error.localizedDescription)")
             return
         }
+        guard accessToken == token else { return }
 
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0

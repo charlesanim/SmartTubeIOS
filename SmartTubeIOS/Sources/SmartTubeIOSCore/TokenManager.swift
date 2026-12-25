@@ -32,6 +32,8 @@ public actor TokenManager {
         public let sapisid: String?
         /// Selected Brand Account (nil = primary account).
         public let pageId: String?
+        /// Numeric Google Account ID, when known. Tells accounts apart when several are signed in.
+        public let gaiaId: String?
     }
 
     // MARK: - State
@@ -82,7 +84,8 @@ public actor TokenManager {
             accountAvatarURL: Self.kcGet(service: keychainService, key: "st_avatar_url")
                 .flatMap(URL.init(string:)),
             sapisid: Self.kcGet(service: keychainService, key: "st_sapisid"),
-            pageId: Self.kcGet(service: keychainService, key: "st_page_id")
+            pageId: Self.kcGet(service: keychainService, key: "st_page_id"),
+            gaiaId: Self.kcGet(service: keychainService, key: "st_gaia_id")
         )
         initialSnapshot = snap
         accessToken = snap.accessToken
@@ -134,6 +137,10 @@ public actor TokenManager {
         Self.kcSet(service: service, key: "st_page_id", value: value)
     }
 
+    public func setGaiaId(_ value: String?) {
+        Self.kcSet(service: service, key: "st_gaia_id", value: value)
+    }
+
     public func clearToken() {
         accessToken = nil
         refreshToken = nil
@@ -160,7 +167,7 @@ public actor TokenManager {
     private func deleteFromKeychain() {
         for key in [
             "st_access_token", "st_refresh_token", "st_token_expiry",
-            "st_account_name", "st_avatar_url", "st_sapisid", "st_page_id",
+            "st_account_name", "st_avatar_url", "st_sapisid", "st_page_id", "st_gaia_id",
         ] {
             Self.kcDelete(service: service, key: key)
         }
@@ -169,7 +176,7 @@ public actor TokenManager {
     // MARK: - Static (nonisolated) Keychain helpers
     // Static methods are nonisolated — safe to call from actor init.
 
-    private static func kcGet(service: String, key: String) -> String? {
+    static func kcGet(service: String, key: String) -> String? {
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
@@ -184,7 +191,7 @@ public actor TokenManager {
         return String(data: data, encoding: .utf8)
     }
 
-    private static func kcSet(service: String, key: String, value: String?) {
+    static func kcSet(service: String, key: String, value: String?) {
         let deleteQuery: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,

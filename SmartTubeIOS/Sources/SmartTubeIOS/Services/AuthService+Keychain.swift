@@ -30,6 +30,7 @@ extension AuthService {
         accountName = snap.accountName
         accountAvatarURL = snap.accountAvatarURL
         sapisid = snap.sapisid
+        gaiaId = snap.gaiaId
         activePageId = snap.pageId
         ActiveChannel.shared.set(pageId: snap.pageId)
         // If the stored access token has already expired, clear it so that

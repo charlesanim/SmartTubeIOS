@@ -38,6 +38,10 @@ public final class AuthService {
     public internal(set) var channels: [YouTubeChannel] = []
     /// Selected Brand Account; nil = primary account. Mirrored into ActiveChannel.shared.
     public internal(set) var activePageId: String?
+    /// Other signed-in Google accounts, ready to switch to (see AuthService+Accounts).
+    public internal(set) var parkedAccounts: [ParkedAccount] = []
+    /// Goes up with every finished sign-in, including one that adds another account.
+    public internal(set) var completedSignIns = 0
     public var error: Error?
 
     /// Non-nil while waiting for the user to enter the code at youtube.com/activate.
@@ -93,6 +97,7 @@ public final class AuthService {
     private var isSigningIn: Bool = false
 
     public let tokenManager: TokenManager
+    let parkedAccountStore: ParkedAccountStore
 
     // MARK: - Static endpoint URLs (known-valid literals)
 
@@ -100,8 +105,13 @@ public final class AuthService {
     static let tokenURL = URL(string: "https://oauth2.googleapis.com/token")!
     static let accountsListURL = URL(string: "https://www.youtube.com/youtubei/v1/account/accounts_list")!
 
-    public init() {
-        tokenManager = TokenManager()
+    public init(
+        tokenManager: TokenManager = TokenManager(),
+        parkedAccountStore: ParkedAccountStore = ParkedAccountStore()
+    ) {
+        self.tokenManager = tokenManager
+        self.parkedAccountStore = parkedAccountStore
+        parkedAccounts = parkedAccountStore.load()
         loadFromKeychain()
         // UI-testing override: treat the session as signed-in so the home feed
         // renders its full shelves (including the injected Shorts row) without
@@ -189,6 +199,11 @@ public final class AuthService {
     /// Cancel an in-progress activation.
     public func cancelSignIn() {
         pollTask?.cancel()
+        finishActivation()
+    }
+
+    /// Drops the device code, so returning to the foreground doesn't poll for it again.
+    func finishActivation() {
         pollTask = nil
         pendingActivation = nil
         currentDeviceCode = nil
@@ -197,7 +212,6 @@ public final class AuthService {
 
     /// Call when the app returns to the foreground while a sign-in is in progress.
     public func handleForeground() {
-        guard !isSignedIn, accessToken == nil else { return }
         guard let pending = pendingActivation, pending.expiresAt > Date() else { return }
         guard let deviceCode = currentDeviceCode, let creds = currentCreds else { return }
         authLog.notice("handleForeground() — restarting poll immediately")
@@ -227,20 +241,10 @@ public final class AuthService {
         }
     }
 
+    /// Signs out of the active account only. Parked accounts stay available in Settings.
     public func signOut() {
-        pollTask?.cancel()
-        pollTask = nil
-        tokenRefreshTask?.cancel()
-        tokenRefreshTask = nil
-        accessToken = nil
-        sapisid = nil
-        refreshToken = nil
-        tokenExpiry = nil
-        accountName = nil
-        accountAvatarURL = nil
-        resetChannels()
-        isSignedIn = false
-        pendingActivation = nil
+        clearSession()
+        Self.deleteGoogleSessionCookies()
         clearKeychain()
     }
 
@@ -250,17 +254,23 @@ public final class AuthService {
     public func clearSession() {
         pollTask?.cancel()
         pollTask = nil
+        clearActiveAccount()
+        isSignedIn = false
+        pendingActivation = nil
+    }
+
+    /// Forgets everything held in memory about the active account.
+    func clearActiveAccount() {
         tokenRefreshTask?.cancel()
         tokenRefreshTask = nil
         accessToken = nil
         sapisid = nil
+        gaiaId = nil
         refreshToken = nil
         tokenExpiry = nil
         accountName = nil
         accountAvatarURL = nil
         resetChannels()
-        isSignedIn = false
-        pendingActivation = nil
     }
 
     /// Clears EVERYTHING (in-memory + keychain + cookies). Used by the test
@@ -271,6 +281,8 @@ public final class AuthService {
     public func clearAllForTest() {
         clearSession()
         clearKeychain()
+        parkedAccounts = []
+        parkedAccountStore.save([])
         // Wipe both cookie stores (URLSession's binarycookies + WKWebView's
         // origin index). Without this, the IFrame would still see stale
         // cookies from the previous sign-in.

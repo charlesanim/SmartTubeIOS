@@ -17,6 +17,8 @@ extension AuthService {
         ])
 
         let (data, response) = try await URLSession.shared.data(for: req)
+        // The user switched accounts meanwhile: this answer belongs to the other one.
+        guard self.refreshToken == refreshToken else { throw CancellationError() }
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
 
         // Detect permanent refresh-token failures (revoked, expired, invalid credentials).

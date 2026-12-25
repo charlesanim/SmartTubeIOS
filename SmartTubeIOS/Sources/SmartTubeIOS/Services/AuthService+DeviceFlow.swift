@@ -62,15 +62,20 @@ extension AuthService {
             guard !Task.isCancelled else { return }
 
             do {
+                let replacesAccount = isSignedIn
                 try await exchangeDeviceCode(deviceCode: deviceCode, creds: creds)
                 authLog.notice("✅ Token exchanged — fetching user info")
-                try await fetchUserInfo()
+                // The code is spent, so a failure from here on must not poll for it again.
+                finishActivation()
+                do { try await fetchUserInfo() } catch {
+                    authLog.error("fetchUserInfo after sign-in failed: \(String(describing: error))")
+                }
                 authLog.notice("✅ Signed in as \(self.accountName ?? "unknown")")
+                // Feeds reload by themselves on a first sign-in, but not from one token to the next.
+                if replacesAccount { NotificationCenter.default.post(name: .activeChannelDidChange, object: nil) }
                 // Fetch YouTube.com SAPISID cookie for WEB_CREATOR SAPISIDHASH auth.
                 // Best-effort: runs in background, failure doesn't block sign-in.
                 Task { await self.fetchYouTubeWebCookies() }
-                pendingActivation = nil
-                pollTask = nil
                 return
             } catch AuthError.authorizationPending {
                 authLog.debug("Polling… (authorization_pending)")
@@ -84,7 +89,6 @@ extension AuthService {
                 continue
             } catch {
                 authLog.error("❌ Poll error: \(String(describing: error))")
-                if isSignedIn { return }
                 self.error = error
                 pendingActivation = nil
                 pollTask = nil
@@ -123,14 +127,18 @@ extension AuthService {
             }
         }
 
-        guard (200..<300).contains(statusCode) else { throw AuthError.tokenExchangeFailed }
+        guard (200..<300).contains(statusCode), let newToken = json["access_token"] as? String else {
+            throw AuthError.tokenExchangeFailed
+        }
 
-        accessToken = json["access_token"] as? String
+        beginAccount(gaiaId: (json["id_token"] as? String).flatMap(Self.gaiaId(fromIDToken:)))
+        accessToken = newToken
         if let r = json["refresh_token"] as? String { refreshToken = r }
         if let exp = json["expires_in"] as? TimeInterval {
             tokenExpiry = Date().addingTimeInterval(exp - 60)
         }
-        isSignedIn = accessToken != nil
+        isSignedIn = true
+        completedSignIns += 1
         saveToKeychain()
         scheduleProactiveRefresh()
     }

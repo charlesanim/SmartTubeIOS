@@ -55,7 +55,7 @@ Inspired by the original [SmartTube Android app](https://github.com/yuliskov/Sma
 - DeArrow community titles and thumbnails
 
 ### Integrations
-- Google OAuth sign-in (YouTube TV device-code flow)
+- Google OAuth sign-in (YouTube TV device-code flow), with quick switching between several accounts
 - Safari Web Extension — auto-redirects YouTube, Shorts, and Music links to SmartTube
 - Share Extension — share YouTube links from any app directly into SmartTube
 - Video downloads with live-activity progress; Downloads screen in Library
