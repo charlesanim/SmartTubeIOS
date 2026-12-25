@@ -561,6 +561,31 @@ struct RemotePlaybackControllerTests {
         #expect(recorder.log.count == 3)
     }
 
+    @Test("Records the end that the device reports")
+    func recordsEnd() async {
+        let recorder = FakeRecorder()
+        let controller = makeController(recorder: recorder)
+        let session = FakeSession()
+        _ = await controller.connect(to: "Den", youTubeApp: { false }, makeSession: { session })
+        controller.load(video)
+        session.continuation.yield(.status(RemoteStatus(videoId: "v", state: .paused, position: 50, duration: 100)))
+        session.continuation.yield(.status(RemoteStatus(videoId: "v", state: .idle, position: 100, duration: 100)))
+        await waitUntil { controller.status?.state == .idle }
+        #expect(recorder.log == ["v 1 50", "finish 100"])
+    }
+
+    @Test("Picking another video drops the one that is still being looked up")
+    func dropsReplacedLoad() async {
+        let controller = makeController()
+        let session = FakeSession()
+        _ = await controller.connect(to: "Den", youTubeApp: { false }, makeSession: { session })
+        controller.load(video)
+        controller.load(Video(id: "w", title: "W", channelTitle: "C"))
+        await controller.lastSend?.value
+        #expect(await session.commands == [.load(videoId: "w", position: 0, id: 2)])
+        #expect(controller.video?.id == "w")
+    }
+
     @Test("When the same video is loaded twice, the second load decides")
     func overlappingLoads() async {
         let controller = makeController()

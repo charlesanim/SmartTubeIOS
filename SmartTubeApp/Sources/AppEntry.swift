@@ -77,7 +77,7 @@ struct AppEntry: App {
         _browseViewModel = State(initialValue: browseViewModel)
         _settingsStore = State(initialValue: settingsStore)
         #if os(iOS)
-        let playerStateStore = PlayerStateStore(api: api)
+        let playerStateStore = PlayerStateStore(api: api, settingsStore: settingsStore)
         let tosPlayerStateStore = TOSPlayerStateStore()
         _playerStateStore = State(initialValue: playerStateStore)
         _tosPlayerStateStore = State(initialValue: tosPlayerStateStore)

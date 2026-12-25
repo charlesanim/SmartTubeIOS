@@ -277,12 +277,14 @@ public actor CastSession: RemotePlaybackSession {
         cancelRetry()
         endStart(isPlaying: false)
         waitingCommands = []
+        // Another video can load while this waits, and gets a session of its own.
+        let old = mediaSessionID
+        mediaSessionID = nil
         do {
-            try await postMedia(["type": "STOP"])
+            try await postMedia(["type": "STOP"], session: old)
         } catch {
             castLog.error("stop failed: \(error.logDescription, privacy: .public)")
         }
-        mediaSessionID = nil
     }
 
     /// Sends a command about the current video, or keeps it until that video has loaded.
@@ -290,14 +292,14 @@ public actor CastSession: RemotePlaybackSession {
         if pendingLoadID != nil || retry != nil {
             waitingCommands.append(payload)
         } else {
-            try await postMedia(payload)
+            try await postMedia(payload, session: mediaSessionID)
         }
     }
 
-    private func postMedia(_ payload: [String: Any]) async throws {
-        guard let app, let mediaSessionID else { return }
+    private func postMedia(_ payload: [String: Any], session: Int?) async throws {
+        guard let app, let session else { return }
         try await post(
-            CastMessage.Namespace.media, payload.merging(["mediaSessionId": mediaSessionID]) { $1 }, to: app.transportID
+            CastMessage.Namespace.media, payload.merging(["mediaSessionId": session]) { $1 }, to: app.transportID
         )
     }
 
@@ -317,7 +319,7 @@ public actor CastSession: RemotePlaybackSession {
                 missedHeartbeats += 1
                 guard missedHeartbeats <= Self.maxMissedHeartbeats else { throw CastError.timedOut }
                 try await channel.send(CastMessage(CastMessage.Namespace.heartbeat, ["type": "PING"]))
-                try await postMedia(["type": "GET_STATUS"])
+                try await postMedia(["type": "GET_STATUS"], session: mediaSessionID)
             } catch {
                 return await fail(error)
             }
@@ -396,6 +398,8 @@ public actor CastSession: RemotePlaybackSession {
             state = .idle
         }
         let hasEnded = state == .idle && !idleReason.isEmpty
+        // Someone stopped it before it played.
+        if hasEnded, isStarting, idleReason != "FINISHED" { return await reportLoadFailure() }
         if state == .playing || state == .paused || hasEnded { endStart(isPlaying: true) }
         let duration = ((status["media"] as? [String: Any])?["duration"] as? NSNumber)?.doubleValue
         continuation.yield(
@@ -413,7 +417,7 @@ public actor CastSession: RemotePlaybackSession {
         }
         let commands = waitingCommands
         waitingCommands = []
-        for command in commands { try? await postMedia(command) }
+        for command in commands { try? await postMedia(command, session: id) }
     }
 
     private func reportLoadFailure() async {

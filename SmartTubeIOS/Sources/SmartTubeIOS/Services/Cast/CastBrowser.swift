@@ -45,10 +45,13 @@ final class CastBrowser {
             Task { @MainActor in self?.show(found) }
         }
         new.stateUpdateHandler = { [weak self] state in
+            if case .ready = state {
+                Task { @MainActor in self?.isDenied = false }
+            }
             guard case .waiting(let error) = state else { return }
             browserLog.error("search is waiting: \(String(describing: error), privacy: .public)")
             guard case .dns(let code) = error, code == Self.policyDenied else { return }
-            Task { @MainActor in self?.isDenied = true }
+            Task { @MainActor in if self?.browser != nil { self?.isDenied = true } }
         }
         new.start(queue: .main)
         browser = new
@@ -57,9 +60,13 @@ final class CastBrowser {
     func stop() {
         browser?.cancel()
         browser = nil
+        // Devices may be gone by the next search.
+        devices = []
+        isDenied = false
     }
 
     private func show(_ found: [CastDevice]) {
+        guard browser != nil else { return }
         isDenied = false
         // A device is found once per network interface.
         let byID = Dictionary(grouping: found, by: \.id).compactMapValues(\.first)

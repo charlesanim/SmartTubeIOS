@@ -59,6 +59,8 @@ public final class RemotePlaybackController {
     private var pendingLoad: Int?
     /// Waits for the video that was delivered last to start.
     private var startCheck: Task<Void, Never>?
+    /// Finds the stream of the last loaded video and sends it.
+    private var loadSend: Task<Void, Never>?
     /// Looks up where to resume a video before it is loaded.
     private var resumption: Task<Void, Never>?
     private var session: (any RemotePlaybackSession)?
@@ -231,6 +233,7 @@ public final class RemotePlaybackController {
         attempt += 1
         preparation?.cancel()
         preparation = nil
+        loadSend = nil
         // Commands for the next screen don't wait for what the previous one was still doing.
         lastSend = nil
         youTubeAppConnection = nil
@@ -261,8 +264,8 @@ public final class RemotePlaybackController {
                 new.videoId = status?.videoId
                 new.duration = new.duration ?? status?.duration
             }
-            // The position at the end, before the screen reports none.
-            if new.state == .idle { finishRecording() }
+            // A device that is done with a video may report the beginning as its position.
+            if new.state == .idle { finishRecording(at: new.position > 0 ? new.position : nil) }
             if let id = new.videoId, id != video?.id { video = nil }
             set(new)
             if isDirect, let video, new.state == .playing || new.state == .paused {
@@ -323,8 +326,12 @@ public final class RemotePlaybackController {
         loadDate = Date()
         loadCount += 1
         pendingLoad = loadCount
+        // The previous video's stream is no longer wanted, and finding it can take a while.
+        // A TV's own YouTube app gets its commands at once, and may have this one already.
+        if isDirect { loadSend?.cancel() }
         set(RemoteStatus(videoId: video.id, state: .buffering, position: position, duration: video.duration))
         send(.load(videoId: video.id, position: position, id: loadCount))
+        loadSend = lastSend
     }
 
     /// Sends the video that failed to the YouTube app on the same screen.
@@ -374,9 +381,9 @@ public final class RemotePlaybackController {
         status = nil
     }
 
-    private func finishRecording() {
+    private func finishRecording(at end: TimeInterval? = nil) {
         guard isDirect, video != nil else { return }
-        recorder?.finish(position: position(), duration: status?.duration)
+        recorder?.finish(position: end ?? position(), duration: status?.duration)
     }
 
     public func togglePlayback() {
