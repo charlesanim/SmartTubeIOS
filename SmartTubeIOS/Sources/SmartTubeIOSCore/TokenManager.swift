@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let tokenLog = Logger(subsystem: appSubsystem, category: "Auth")
 
 // MARK: - TokenManager
 //
@@ -217,8 +220,14 @@ public actor TokenManager {
             kSecValueData: data,
             kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock,
         ]
-        guard SecItemUpdate(itemQuery as CFDictionary, changes as CFDictionary) != errSecSuccess else { return }
-        SecItemDelete(itemQuery as CFDictionary)
+        let updated = SecItemUpdate(itemQuery as CFDictionary, changes as CFDictionary)
+        guard updated == errSecItemNotFound else {
+            // The old value stays: these are refresh tokens, and a failed write must not lose them.
+            if updated != errSecSuccess {
+                tokenLog.error("Keychain update of \(key, privacy: .public) failed: \(updated)")
+            }
+            return
+        }
         let addQuery: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
@@ -226,7 +235,8 @@ public actor TokenManager {
             kSecValueData: data,
             kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock,
         ]
-        SecItemAdd(addQuery as CFDictionary, nil)
+        let added = SecItemAdd(addQuery as CFDictionary, nil)
+        if added != errSecSuccess { tokenLog.error("Keychain add of \(key, privacy: .public) failed: \(added)") }
     }
 
     private static func kcDelete(service: String, key: String) {
