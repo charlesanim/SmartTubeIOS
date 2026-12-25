@@ -37,6 +37,7 @@ public struct RemoteStatus: Sendable, Equatable {
 
 public enum RemoteEvent: Sendable, Equatable {
     case status(RemoteStatus)
+    case nothingPlaying
     case volume(Int)
     /// The connection is gone for good. No event follows it.
     case disconnected

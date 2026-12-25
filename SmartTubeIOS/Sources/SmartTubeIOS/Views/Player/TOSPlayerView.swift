@@ -808,12 +808,15 @@ public struct TOSPlayerView: View {
             .accessibilityIdentifier("tosPlayer.moreMenu.sleepTimerRow")
 
             #if os(iOS)
-            Button {
-                showTVSheet = true
-            } label: {
-                Label("Play on TV", systemImage: AppSymbol.tv)
+            // The TV would add an incognito video to its own watch history.
+            if !vm.isIncognito {
+                Button {
+                    showTVSheet = true
+                } label: {
+                    Label("Play on TV", systemImage: AppSymbol.tv)
+                }
+                .accessibilityIdentifier("tosPlayer.moreMenu.playOnTVRow")
             }
-            .accessibilityIdentifier("tosPlayer.moreMenu.playOnTVRow")
             #endif
 
             if let url = video.shareURL {
