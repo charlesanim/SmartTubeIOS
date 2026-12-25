@@ -16,7 +16,15 @@ jobs:
         # may lag or differ. `ls /Applications | grep Xcode` on the runner if this fails.
         run: sudo xcode-select -s /Applications/Xcode_26.6.app
       - name: Install tools
-        run: brew install just
+        # Prebuilt binary: `brew install` builds from source on Intel and takes over 25 minutes.
+        env:
+          JUST_VERSION: 1.43.0
+          JUST_SHA256: 687f66a6bd4d7d946ef5ff1e3efebb3d39dadad151a8c6b1de884cc93adc06a5
+        run: |
+          curl -fsSL -o just.tar.gz "https://github.com/casey/just/releases/download/$JUST_VERSION/just-$JUST_VERSION-x86_64-apple-darwin.tar.gz"
+          echo "$JUST_SHA256  just.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/bin" && tar -xzf just.tar.gz -C "$RUNNER_TEMP/bin" just && rm just.tar.gz
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Placeholder secrets (fork-safe)
         run: |
           cp SmartTubeApp/Config/Secrets.xcconfig.example SmartTubeApp/Config/Secrets.xcconfig
@@ -36,10 +44,6 @@ jobs:
           scripts/check-doc-links.sh          # WS2-T2.1 adds; until then `true`
       - name: Gate
         run: just secrets-check doc-links test-unit
-      - name: Build iOS & tvOS
-        run: |
-          just build
-          just build-tvos
       - name: Unit tests (Xcode, iOS sim)   # once WS3-T3.4 adds the Unit plan
         if: hashFiles('SmartTubeApp/Unit.xctestplan') != ''
         run: xcodebuild test -workspace SmartTube.xcworkspace -scheme SmartTube -testPlan Unit -destination 'platform=iOS Simulator,name=iPhone 17' -onlyUsePackageVersionsFromResolvedFile CODE_SIGNING_ALLOWED=NO -resultBundlePath out/unit.xcresult
@@ -47,9 +51,38 @@ jobs:
         if: (success() || failure()) && hashFiles('out/unit.xcresult/**') != ''
         with: { path: out/unit.xcresult, show-passed-tests: false }
 
+  # Separate from `gate` so a unit-test failure doesn't hide a broken build, and both run at once.
+  simulator-builds:
+    runs-on: macos-26-intel  # same Xcode as macos-26, which often has no free runners
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe: [build, build-tvos]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - name: Install tools
+        # Prebuilt binary: `brew install` builds from source on Intel and takes over 25 minutes.
+        env:
+          JUST_VERSION: 1.43.0
+          JUST_SHA256: 687f66a6bd4d7d946ef5ff1e3efebb3d39dadad151a8c6b1de884cc93adc06a5
+        run: |
+          curl -fsSL -o just.tar.gz "https://github.com/casey/just/releases/download/$JUST_VERSION/just-$JUST_VERSION-x86_64-apple-darwin.tar.gz"
+          echo "$JUST_SHA256  just.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/bin" && tar -xzf just.tar.gz -C "$RUNNER_TEMP/bin" just && rm just.tar.gz
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Placeholder secrets (fork-safe)
+        run: |
+          cp SmartTubeApp/Config/Secrets.xcconfig.example SmartTubeApp/Config/Secrets.xcconfig
+          cp SmartTubeApp/SmartTubeApp/GoogleService-Info.plist.example SmartTubeApp/SmartTubeApp/GoogleService-Info.plist
+      - name: Build
+        run: just ${{ matrix.recipe }}
+
   # Separate from `gate` so formatting problems don't hide compile and test results.
   style:
-    needs: [gate, ipa]
+    needs: [gate, ipa, simulator-builds]
     if: ${{ !cancelled() }}
     runs-on: macos-26-intel  # same Xcode as macos-26, which often has no free runners
     timeout-minutes: 15
@@ -58,7 +91,17 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.6.app
       - name: Install tools
-        run: brew install just swiftlint
+        # Prebuilt binary: `brew install` builds from source on Intel and takes over 25 minutes.
+        env:
+          JUST_VERSION: 1.43.0
+          JUST_SHA256: 687f66a6bd4d7d946ef5ff1e3efebb3d39dadad151a8c6b1de884cc93adc06a5
+        run: |
+          curl -fsSL -o just.tar.gz "https://github.com/casey/just/releases/download/$JUST_VERSION/just-$JUST_VERSION-x86_64-apple-darwin.tar.gz"
+          echo "$JUST_SHA256  just.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/bin" && tar -xzf just.tar.gz -C "$RUNNER_TEMP/bin" just && rm just.tar.gz
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Install SwiftLint
+        run: command -v swiftlint || brew install swiftlint
       - name: Format check
         run: just format-check
       - name: Lint
