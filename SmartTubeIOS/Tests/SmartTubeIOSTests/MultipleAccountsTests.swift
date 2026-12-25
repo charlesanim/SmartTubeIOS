@@ -110,6 +110,85 @@ struct MultipleAccountsTests {
         #expect(auth.parkedAccounts.isEmpty)
     }
 
+    @Test("Signing in again keeps the Brand Account and the refresh token")
+    func signingInAgainKeepsDetails() {
+        let auth = makeAuth()
+        defer { cleanUp(auth) }
+        signIn(auth, gaiaId: "1", name: "Ann")
+        auth.activePageId = "brand"
+
+        auth.beginAccount(gaiaId: "1")
+        #expect(auth.activePageId == "brand")
+        #expect(auth.refreshToken == "refresh-Ann")
+
+        signIn(auth, gaiaId: "2", name: "Ben")
+        auth.beginAccount(gaiaId: "1")
+        #expect(auth.activePageId == "brand")
+        #expect(auth.refreshToken == "refresh-Ann")
+        #expect(auth.parkedAccounts.map(\.name) == ["Ben"])
+    }
+
+    @Test("An account that learns its ID late replaces its parked copy")
+    func lateIdReplacesCopy() {
+        let auth = makeAuth()
+        defer { cleanUp(auth) }
+        signIn(auth, gaiaId: "1", name: "Old")
+        signIn(auth, gaiaId: nil, name: "New")
+        auth.gaiaId = "1"
+        signIn(auth, gaiaId: "2", name: "Ben")
+        #expect(auth.parkedAccounts.map(\.name) == ["New"])
+    }
+
+    @Test("A switch survives a relaunch, also when it was interrupted")
+    func survivesRelaunch() async {
+        let auth = makeAuth()
+        defer { cleanUp(auth) }
+        signIn(auth, gaiaId: "1", name: "Ann")
+        auth.activePageId = "brand"
+        signIn(auth, gaiaId: "2", name: "Ben")
+        #expect(auth.activateParkedAccount(id: "1"))
+        await auth.lastWrite?.value
+
+        let tokens = TokenManager(keychainService: service).initialSnapshot
+        #expect(tokens.refreshToken == "refresh-Ann")
+        #expect(tokens.pageId == "brand")
+        #expect(tokens.gaiaId == "1")
+        let store = ParkedAccountStore(keychainService: service)
+        #expect(store.load().map(\.name) == ["Ben"])
+
+        // Midway, an account can be saved both as the active one and as a parked one.
+        let copy = ParkedAccount(gaiaId: "1", name: "Ann", avatarURL: nil, pageId: nil, refreshToken: "refresh-Ann")
+        store.save(store.load() + [copy])
+        #expect(makeAuth().parkedAccounts.map(\.name) == ["Ben"])
+    }
+
+    @Test("Recognizes session cookies, but leaves consent cookies alone")
+    func sessionCookies() throws {
+        func isSession(_ name: String, _ domain: String = ".youtube.com") throws -> Bool {
+            AuthService.isGoogleSessionCookie(
+                try #require(HTTPCookie(properties: [.name: name, .value: "x", .domain: domain, .path: "/"])))
+        }
+        #expect(try isSession("SAPISID"))
+        #expect(try isSession("__Secure-YT_TVFAS"))
+        #expect(try isSession("DEVICE_INFO"))
+        #expect(try !isSession("SOCS"))
+        #expect(try !isSession("SAPISID", "example.com"))
+    }
+
+    @Test("Results of the previous account's requests don't change Watch Later marks")
+    func watchLaterIgnoresOldAccount() throws {
+        let defaults = try #require(UserDefaults(suiteName: "test-\(UUID().uuidString)"))
+        let store = WatchLaterMembershipStore(defaults: defaults)
+        let old = store.account
+        store.reset()
+        let video = Video(id: "v", title: "T", channelTitle: "C")
+        store.markSaved(video, setVideoId: nil, account: old)
+        #expect(!store.contains("v"))
+        store.markSaved(video, setVideoId: nil, account: store.account)
+        store.markRemoved("v", account: old)
+        #expect(store.contains("v"))
+    }
+
     @Test("Reads the account ID from an ID token")
     func idToken() {
         // {"iss":"x","sub":"1234567890"}

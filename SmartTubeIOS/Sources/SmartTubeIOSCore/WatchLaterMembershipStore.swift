@@ -40,6 +40,10 @@ public final class WatchLaterMembershipStore {
 
     private let defaults: UserDefaults
 
+    /// Goes up with every `reset`. Read it before a request and pass it along with the result,
+    /// so a request that outlives its account doesn't change the next one's list.
+    public private(set) var account = 0
+
     public func contains(_ videoId: String) -> Bool {
         videoIds.contains(videoId)
     }
@@ -51,7 +55,8 @@ public final class WatchLaterMembershipStore {
     }
 
     /// Records a save made from a video card, keeping the video so lists can show it.
-    public func markSaved(_ video: Video, setVideoId: String?, at date: Date = Date()) {
+    public func markSaved(_ video: Video, setVideoId: String?, account: Int? = nil, at date: Date = Date()) {
+        if let account, account != self.account { return }
         var saved = video
         saved.playlistId = "WL"
         if let setVideoId { saved.setVideoId = setVideoId }
@@ -61,7 +66,8 @@ public final class WatchLaterMembershipStore {
             name: .watchLaterDidChange, object: nil, userInfo: ["videoId": video.id, "added": true])
     }
 
-    public func markRemoved(_ videoId: String) {
+    public func markRemoved(_ videoId: String, account: Int? = nil) {
+        if let account, account != self.account { return }
         savedAt[videoId] = nil
         savedVideos[videoId] = nil
         NotificationCenter.default.post(
@@ -72,6 +78,7 @@ public final class WatchLaterMembershipStore {
 
     /// Forgets everything, for when another account becomes active.
     public func reset() {
+        account += 1
         videoIds = []
         savedAt = [:]
         savedVideos = [:]

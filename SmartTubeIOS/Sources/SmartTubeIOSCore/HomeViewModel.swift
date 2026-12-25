@@ -151,6 +151,7 @@ public final class HomeViewModel {
     /// sign-in event (nil → non-nil) from a token refresh (non-nil → new non-nil)
     /// so that token refreshes during video playback do not trigger a feed reload.
     private var hasAuthToken: Bool = false
+    private var account = 0
 
     public init(api: any InnerTubeAPIProtocol = InnerTubeAPI()) {
         self.api = api
@@ -280,12 +281,14 @@ public final class HomeViewModel {
         }
     }
 
-    public func updateAuthToken(_ token: String?) async {
-        let wasAuthenticated = hasAuthToken
+    /// `account` tells one account's refreshed token from another account's token.
+    public func updateAuthToken(_ token: String?, account: Int = 0) async {
+        let wasAuthenticated = hasAuthToken && account == self.account
         hasAuthToken = token != nil
+        self.account = account
         await api.setAuthToken(token)
         if token != nil && !wasAuthenticated {
-            // Only reload on sign-in (nil → token). Token refreshes that happen
+            // Only reload on sign-in (nil → token) or for another account. Token refreshes that happen
             // during video playback keep the same sign-in state and must not
             // wipe and reload the home feed.
             load()

@@ -11,8 +11,8 @@ extension AuthService {
         let expiry = tokenExpiry
         let name = accountName
         let avatar = accountAvatarURL
-        Task {
-            await tokenManager.setToken(
+        persist { tokens, _ in
+            await tokens.setToken(
                 access: access,
                 refresh: refresh,
                 expiry: expiry,
@@ -52,6 +52,6 @@ extension AuthService {
     }
 
     func clearKeychain() {
-        Task { await tokenManager.clearToken() }
+        persist { tokens, _ in await tokens.clearToken() }
     }
 }

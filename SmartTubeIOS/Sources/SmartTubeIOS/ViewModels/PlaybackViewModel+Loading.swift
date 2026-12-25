@@ -1355,6 +1355,7 @@ extension PlaybackViewModel {
             // Stale cache hit: stale data was already returned by consume() — revalidate silently in background.
             // Full miss: live blocking fetch so relatedVideos is populated before the panel opens.
             let nextInfo: NextInfo?
+            let session = await VideoPreloadCache.shared.accountSession
             if let cachedNext = cached.nextInfo, !cached.staleFields.contains(.nextInfo) {
                 playerLog.notice("cache HIT: nextInfo chapters=\(cachedNext.chapters.count) (skipping network)")
                 nextInfo = cachedNext
@@ -1366,12 +1367,14 @@ extension PlaybackViewModel {
                 let videoId = video.id
                 Task(priority: .background) { [api = self.api] in
                     if let fresh = try? await api.fetchNextInfo(videoId: videoId) {
-                        await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId)
+                        await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId, session: session)
                     }
                 }
             } else {
                 nextInfo = try? await api.fetchNextInfo(videoId: video.id)
-                if let nextInfo { await VideoPreloadCache.shared.store(nextInfo: nextInfo, for: video.id) }
+                if let nextInfo {
+                    await VideoPreloadCache.shared.store(nextInfo: nextInfo, for: video.id, session: session)
+                }
             }
 
             guard !Task.isCancelled else { return }
