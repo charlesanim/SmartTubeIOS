@@ -96,7 +96,7 @@ final class PlayerMenuAndPickerLayoutUITests: XCTestCase {
         if scrollView.waitForExistence(timeout: 5) { return }
         let moreButton = app.buttons["player.moreButton"].firstMatch
         for _ in 0..<3 {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             if moreButton.waitForExistence(timeout: 4) {
                 moreButton.tap()
                 break

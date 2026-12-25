@@ -37,6 +37,13 @@ extension PlayerView {
     /// Consolidating them here caps the 8-branch ModifiedContent type tree in a single
     /// compiled function, reducing __swift5_typeref size in the binary.
     @ViewBuilder var overlayStack: some View {
+        #if os(iOS)
+        if showPlaybackSettings {
+            playbackSettingsOverlay
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .animation(.easeOut(duration: 0.2), value: showPlaybackSettings)
+        }
+        #endif
         if showMoreMenu {
             moreMenuOverlay
                 .transition(.move(edge: .bottom).combined(with: .opacity))

@@ -187,6 +187,9 @@ public final class PlaybackViewModel: LocalPlayer {
     let comments: CommentsController
     let voteCounts: VoteCountsController
     let liveChat: LiveChatController
+    let subscription: SubscriptionController
+    /// The channel and counts for the page under the video; nil while loading.
+    public internal(set) var watchPage: WatchPageInfo?
     public var likeStatus: LikeStatus { likeDislike.likeStatus }
     public func like() { likeDislike.like(videoId: currentVideo?.id) }
     public func dislike() { likeDislike.dislike(videoId: currentVideo?.id) }
@@ -480,6 +483,11 @@ public final class PlaybackViewModel: LocalPlayer {
         self.liveChat = LiveChatController(
             api: api,
             logError: { msg in playerLog.error("[liveChat] \(msg)") }
+        )
+
+        self.subscription = SubscriptionController(
+            service: api,
+            logError: { msg in playerLog.error("[subscription] \(msg)") }
         )
 
         player.allowsExternalPlayback = true

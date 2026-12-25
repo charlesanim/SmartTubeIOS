@@ -136,7 +136,7 @@ final class PlayerGhostStreamRegressionUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(20)
         var nextEnabled = false
         while Date() < deadline {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.0)
             if nextButton.waitForExistence(timeout: 3), nextButton.isEnabled {
                 nextEnabled = true
@@ -238,7 +238,7 @@ final class ShortsGhostStreamRegressionUITests: XCTestCase {
         let overlay = app.descendants(matching: .any).matching(pred).firstMatch
         for _ in 0..<5 {
             if overlay.exists { return }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
     }

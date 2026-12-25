@@ -106,7 +106,7 @@ final class PlayerDoubleTapUITests: XCTestCase {
 
     /// Performs a double-tap at the given normalised X position (mid-height).
     private func doubleTap(normalizedX: CGFloat) {
-        app.coordinate(withNormalizedOffset: CGVector(dx: normalizedX, dy: 0.5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: normalizedX, dy: UITestHelpers.playerTapPoint.dy))
             .doubleTap()
     }
 

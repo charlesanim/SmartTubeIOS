@@ -54,7 +54,7 @@ final class AirPlayUITests: XCTestCase {
         let playPause = app.buttons["player.playPauseButton"].firstMatch
         for _ in 0..<5 {
             if playPause.exists { return }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
     }
@@ -80,8 +80,9 @@ final class AirPlayUITests: XCTestCase {
         showControls()
         // Re-tap to ensure controls remain visible: the overlay auto-dismisses
         // and `showControls()` may have been called just before it hid again.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
         Thread.sleep(forTimeInterval: 0.5)
+        UITestHelpers.showQuickAccessControls(in: app)
         guard airPlayButton.waitForExistence(timeout: 8) else {
             try captureAndSkip(
                 "player.airPlayButton not found — AVRoutePickerView may not be "
@@ -93,6 +94,7 @@ final class AirPlayUITests: XCTestCase {
     func testAirPlayButtonAndPiPButtonCoexist() throws {
         try openPlayer()
         showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         guard airPlayButton.waitForExistence(timeout: 5) else {
             try captureAndSkip("player.airPlayButton not found — controls may not have appeared", in: app)
         }
@@ -113,6 +115,7 @@ final class AirPlayUITests: XCTestCase {
     func testAirPlayButtonTapDoesNotCrash() throws {
         try openPlayer()
         showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         guard airPlayButton.waitForExistence(timeout: 5) else {
             try captureAndSkip("player.airPlayButton not found — cannot test tap behaviour", in: app)
         }
@@ -132,6 +135,7 @@ final class AirPlayUITests: XCTestCase {
     func testPlaybackContinuesAfterAirPlayButtonDismissed() throws {
         try openPlayer()
         showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         guard airPlayButton.waitForExistence(timeout: 5) else {
             try captureAndSkip("player.airPlayButton not found — cannot test playback continuity", in: app)
         }

@@ -94,7 +94,7 @@ final class ScrubberUITests: XCTestCase {
         let progressBar = app.otherElements["player.progressBar"].firstMatch
         for _ in 0..<8 {
             if progressBar.exists && progressBar.isHittable { return progressBar }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
         return (progressBar.exists && progressBar.isHittable) ? progressBar : nil

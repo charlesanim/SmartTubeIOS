@@ -162,6 +162,7 @@ extension PlaybackViewModel {
         seekDebounceTask?.cancel()
         isScrubbing = false
         chapters = []
+        watchPage = nil
         captionsManager.reset()
         audioManager.reset()
         endCards = []
@@ -1399,6 +1400,8 @@ extension PlaybackViewModel {
                 hasNext = await CurrentQueueStore.shared.videoAt(index: idx + 1) != nil
             }
             if authAccount == self.authAccount, let status = nextInfo?.likeStatus { likeDislike.setLikeStatus(status) }
+            watchPage = nextInfo?.watchPage
+            if authAccount != self.authAccount { watchPage?.isSubscribed = nil }
             if let ch = nextInfo?.chapters, !ch.isEmpty {
                 chapters = ch
                 playerLog.notice("[chapters] applied \(ch.count) chapters for \(video.id)")

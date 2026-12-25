@@ -45,7 +45,7 @@ final class SIDScrubberUITests: XCTestCase {
         let playPause = app.buttons["player.playPauseButton"].firstMatch
         for _ in 0..<6 {
             if playPause.exists { return true }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
         return playPause.exists

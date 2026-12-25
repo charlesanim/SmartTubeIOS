@@ -84,15 +84,15 @@ final class PlayerLiveSwipeUITests: XCTestCase {
 
     /// Swipe left (advance to next video).
     private func swipeLeft() {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: UITestHelpers.playerTapPoint.dy))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: UITestHelpers.playerTapPoint.dy))
         start.press(forDuration: 0.05, thenDragTo: end)
     }
 
     /// Swipe right (go back to previous video).
     private func swipeRight() {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: UITestHelpers.playerTapPoint.dy))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: UITestHelpers.playerTapPoint.dy))
         start.press(forDuration: 0.05, thenDragTo: end)
     }
 
@@ -232,7 +232,7 @@ final class PlayerLiveSwipeUITests: XCTestCase {
     /// keeping the controls overlay alive by tapping every 3.5 s.
     /// Controls auto-hide after 4 s, so we re-tap before they disappear.
     private func waitForControlsWithNextEnabled(timeout: TimeInterval = 20) -> Bool {
-        let centre = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let centre = app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint)
         let nextBtn = app.buttons["player.nextBtn"]
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {

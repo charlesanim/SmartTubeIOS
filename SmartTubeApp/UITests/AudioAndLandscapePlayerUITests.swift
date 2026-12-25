@@ -51,7 +51,7 @@ final class AudioAndLandscapePlayerUITests: XCTestCase {
         let overlay = app.descendants(matching: .any).matching(overlayPred).firstMatch
         if overlay.waitForExistence(timeout: 2) {
             // Show controls then tap the audio-only button to disable.
-            showControls()
+            UITestHelpers.showQuickAccessControls(in: app)
             let audioOnlyBtn = app.buttons["player.audioOnlyButton"].firstMatch
             if audioOnlyBtn.waitForExistence(timeout: 3) {
                 audioOnlyBtn.tap()
@@ -82,13 +82,12 @@ final class AudioAndLandscapePlayerUITests: XCTestCase {
         }
     }
 
-    /// Ensures player controls are visible by tapping centre until the audio-only button
-    /// is hittable. Mirrors the loop pattern in PlayerAndMiniPlayerUITests.showControls().
+    /// Taps the video until the player's controls are on screen.
     private func showControls() {
-        let audioOnlyBtn = app.buttons["player.audioOnlyButton"].firstMatch
+        let playPause = app.buttons["player.playPauseButton"].firstMatch
         for _ in 0..<5 {
-            if audioOnlyBtn.exists { return }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            if playPause.exists { return }
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
     }
@@ -98,7 +97,7 @@ final class AudioAndLandscapePlayerUITests: XCTestCase {
     /// The Audio-Only button must appear in the player bottom-bar on-screen controls.
     func testAudioOnlyRowExistsInMoreMenu() throws {
         try waitForPlayer()
-        showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         let audioOnlyBtn = app.buttons["player.audioOnlyButton"].firstMatch
         XCTAssertTrue(
             audioOnlyBtn.waitForExistence(timeout: 5),
@@ -108,7 +107,7 @@ final class AudioAndLandscapePlayerUITests: XCTestCase {
     /// Tapping Audio-Only must not crash the app.
     func testAudioOnlyRowToggleDoesNotCrash() throws {
         try waitForPlayer()
-        showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         let audioOnlyBtn = app.buttons["player.audioOnlyButton"].firstMatch
         guard audioOnlyBtn.waitForExistence(timeout: 5) else {
             try captureAndSkip("player.audioOnlyButton not visible — skipping toggle test", in: app)
@@ -124,7 +123,7 @@ final class AudioAndLandscapePlayerUITests: XCTestCase {
     /// Tapping Audio-Only ON must show the thumbnail overlay on the current video.
     func testAudioOnlyButtonShowsOverlayOnCurrentVideo() throws {
         try waitForPlayer()
-        showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         let audioOnlyBtn = app.buttons["player.audioOnlyButton"].firstMatch
         guard audioOnlyBtn.waitForExistence(timeout: 5) else {
             try captureAndSkip("player.audioOnlyButton not visible — skipping overlay test", in: app)
@@ -142,7 +141,7 @@ final class AudioAndLandscapePlayerUITests: XCTestCase {
     /// Tapping Audio-Only OFF must hide the thumbnail overlay on the current video.
     func testAudioOnlyButtonHidesOverlayOnCurrentVideo() throws {
         try waitForPlayer()
-        showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         let audioOnlyBtn = app.buttons["player.audioOnlyButton"].firstMatch
         guard audioOnlyBtn.waitForExistence(timeout: 5) else {
             try captureAndSkip("player.audioOnlyButton not visible — skipping overlay hide test", in: app)
@@ -157,7 +156,7 @@ final class AudioAndLandscapePlayerUITests: XCTestCase {
         // The audio-only stream load may briefly reset controlsVisible; allow it to settle.
         Thread.sleep(forTimeInterval: 5)
         // Show controls again then turn OFF.
-        showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         guard audioOnlyBtn.waitForExistence(timeout: 5) else {
             try captureAndSkip("player.audioOnlyButton not visible after overlay appeared — skipping", in: app)
         }
@@ -174,7 +173,7 @@ final class AudioAndLandscapePlayerUITests: XCTestCase {
     /// Tapping the Audio-Only button must show a toast confirming the mode change.
     func testAudioOnlyToggleShowsToast() throws {
         try waitForPlayer()
-        showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         let audioOnlyBtn = app.buttons["player.audioOnlyButton"].firstMatch
         guard audioOnlyBtn.waitForExistence(timeout: 5) else {
             try captureAndSkip("player.audioOnlyButton not visible — skipping toast test", in: app)

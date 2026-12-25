@@ -84,7 +84,7 @@ final class BotGuardPoTokenUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 10)
 
         // Poll until play/pause button is visible and enabled (controls overlay may be hidden).
-        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let center = app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint)
         let deadline = Date().addingTimeInterval(40)
         var ready = false
         while Date() < deadline {

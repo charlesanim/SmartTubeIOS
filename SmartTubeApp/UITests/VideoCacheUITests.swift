@@ -67,8 +67,8 @@ final class VideoCacheUITests: XCTestCase {
     }
 
     private func swipeLeft() {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: UITestHelpers.playerTapPoint.dy))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: UITestHelpers.playerTapPoint.dy))
         start.press(forDuration: 0.05, thenDragTo: end)
     }
 
