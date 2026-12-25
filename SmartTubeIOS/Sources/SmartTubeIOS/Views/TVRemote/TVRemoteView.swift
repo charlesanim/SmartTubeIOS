@@ -18,6 +18,8 @@ struct TVHandoff {
 /// Sheet to pick or link a TV and, once connected, control what it plays.
 struct TVRemoteView: View {
     var handoff: TVHandoff?
+    /// Called with the ID of the handoff's video when it is sent to the TV.
+    var onHandOver: @MainActor (String) -> Void = { _ in }
 
     @Environment(PlayerStateStore.self) private var playerState
     @Environment(\.dismiss) private var dismiss
@@ -94,6 +96,7 @@ struct TVRemoteView: View {
         // The phone may have moved on to a Short in the meantime, and those stay there.
         guard !video.isShort else { return }
         handoff.pausePhone()
+        onHandOver(video.id)
         if await remote.handOver(video, position: position) { dismiss() }
     }
 }
@@ -358,14 +361,25 @@ private struct PlayOnTVSheet: ViewModifier {
     /// Unlike `isPresented`, stays false until the sheet has finished closing.
     @State private var isSheetGone = true
 
-    private var hasTakenOver: Bool { remote.hasTakenOver && remote.video?.id == handoff.video().id }
+    /// The video that this player's sheet has sent to the TV. The TV may also play the phone's video
+    /// without that, for example when the user picks it on the phone again.
+    @State private var sentVideoId: String?
+
+    private var hasTakenOver: Bool {
+        guard let sentVideoId, handoff.video().id == sentVideoId else { return false }
+        return remote.hasTakenOver && remote.video?.id == sentVideoId
+    }
 
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: $isPresented) {
                 isSheetGone = true
             } content: {
-                TVRemoteView(handoff: handoff)
+                TVRemoteView(handoff: handoff) { sentVideoId = $0 }
+            }
+            // The user moved on, and coming back to that video isn't another handover.
+            .onChange(of: handoff.video().id) { _, id in
+                if id != sentVideoId { sentVideoId = nil }
             }
             .onChange(of: isPresented) { _, isPresented in
                 if isPresented { isSheetGone = false }
