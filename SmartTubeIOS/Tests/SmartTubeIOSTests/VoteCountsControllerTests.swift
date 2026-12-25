@@ -60,6 +60,18 @@ struct VoteCountsControllerTests {
         #expect(controller.counts(for: "bb") == VoteCounts(likes: 2, dislikes: 1))
     }
 
+    @Test("A replaced request that fails doesn't affect a newer one for the same video")
+    func ignoresReplacedFailure() async {
+        let controller = VoteCountsController(service: FakeVotes(failures: 1))
+        controller.load(videoId: "a")
+        let first = controller.loadTask
+        controller.load(videoId: "bb")
+        controller.load(videoId: "a")
+        await first?.value
+        await controller.loadTask?.value
+        #expect(controller.counts(for: "a") == VoteCounts(likes: 1, dislikes: 1))
+    }
+
     @Test("A failed fetch is retried on the next load")
     func retriesAfterFailure() async {
         let controller = VoteCountsController(service: FakeVotes(failures: 1))

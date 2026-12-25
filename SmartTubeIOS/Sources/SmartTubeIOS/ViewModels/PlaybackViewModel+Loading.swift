@@ -1151,22 +1151,13 @@ extension PlaybackViewModel {
             // detection requires a parseable body, these arrive here as httpError(403).
             // Route them to exhaustiveRetry too — unauthenticated fallback clients may
             // succeed without the broken token. Firebase: 5f445659 (APIError(0) HTTP 403).
-            let shouldRetryWithFallback: Bool
-            if let apiErr = error as? APIError {
-                switch apiErr {
-                case .signInRequired:
-                    shouldRetryWithFallback = hasAuthToken
-                case .httpError(403):
-                    shouldRetryWithFallback = hasAuthToken
-                default:
-                    shouldRetryWithFallback = false
-                }
-            } else {
-                shouldRetryWithFallback = false
-            }
-            if shouldRetryWithFallback {
+            //
+            // streamURLsMissing is the normal answer to the iOS client since YouTube limited it
+            // to its own streaming protocol, so it goes to the fallback clients for everyone.
+            if let apiError = error as? APIError, apiError.canRetryWithOtherClients(isSignedIn: hasAuthToken) {
+                isLoading = true
                 playerLog.notice(
-                    "⚠️ \(error.localizedDescription) from primary client (signed-in user) — routing to exhaustiveRetry for fallback clients"
+                    "⚠️ \(error.localizedDescription) from primary client — routing to exhaustiveRetry for fallback clients"
                 )
                 exhaustiveRetryTask?.cancel()
                 exhaustiveRetryTask = Task { [weak self] in

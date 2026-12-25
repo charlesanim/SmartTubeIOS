@@ -44,10 +44,10 @@ final class VoteCountsController {
         loadTask = Task { [weak self, service] in
             do {
                 let result = try await service.fetchVotes(videoId: videoId)
-                guard let self, self.loadedVideoId == videoId else { return }
+                guard let self, !Task.isCancelled else { return }
                 self.counts = result
             } catch {
-                guard let self, self.loadedVideoId == videoId else { return }
+                guard let self, !Task.isCancelled else { return }
                 self.loadedVideoId = nil
                 self.logError("fetchVotes failed: \(String(describing: error))")
             }
