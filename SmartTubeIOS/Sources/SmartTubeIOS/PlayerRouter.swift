@@ -44,7 +44,9 @@ public final class PlayerRouter {
         if playerState.remote.isConnected && !incognito && !video.isShort {
             if playerState.presentation != .hidden { playerState.stop() }
             if tosState.presentation != .hidden { tosState.stop() }
-            playerState.remote.load(video)
+            // Tells whether to keep a watch history.
+            playerState.vm.updateSettings(settingsStore.settings)
+            playerState.remote.resume(video)
             return
         }
         if settingsStore.settings.useTOSPlayerOnIOS && tosState.fallbackVideoId != video.id {

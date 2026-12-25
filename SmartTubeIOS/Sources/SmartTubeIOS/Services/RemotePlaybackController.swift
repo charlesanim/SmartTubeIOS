@@ -4,6 +4,20 @@ import os
 
 private let remoteLog = Logger(subsystem: appSubsystem, category: "RemotePlayback")
 
+// MARK: - RemoteWatchRecorder
+
+/// Keeps the watch history of videos that only the phone knows about. The YouTube app on a TV keeps its own.
+@MainActor
+protocol RemoteWatchRecorder: AnyObject {
+    /// Where the user left off.
+    func savedPosition(of videoId: String) async -> TimeInterval
+    /// Call whenever the screen reports that `video` plays. `load` tells two showings of it apart.
+    func record(_ video: Video, load: Int, position: TimeInterval, duration: TimeInterval?)
+    func recordSeek(to target: TimeInterval, from position: TimeInterval, duration: TimeInterval?)
+    /// Saves how far the video got.
+    func finish(position: TimeInterval, duration: TimeInterval?)
+}
+
 // MARK: - RemotePlaybackController
 
 /// The app's single connection to another screen: what it plays, and the controls for it.
@@ -43,6 +57,10 @@ public final class RemotePlaybackController {
     private var loadCount = 0
     /// The load, by its number, that is on its way to the screen. The same video can be loaded twice.
     private var pendingLoad: Int?
+    /// Waits for the video that was delivered last to start.
+    private var startCheck: Task<Void, Never>?
+    /// Looks up where to resume a video before it is loaded.
+    private var resumption: Task<Void, Never>?
     private var session: (any RemotePlaybackSession)?
     /// The last disconnect, and from which screen. Reconnecting to that one waits for it, or the
     /// old session's stop would end the new one's video.
@@ -59,14 +77,17 @@ public final class RemotePlaybackController {
 
     /// Finds the streams for direct casting.
     let castSource: (any CastStreamSource)?
+    private let recorder: (any RemoteWatchRecorder)?
     private let tvStore: PairedTVStore
     private let pairing: LoungePairing
 
-    public init(
-        castSource: (any CastStreamSource)? = nil, tvStore: PairedTVStore = PairedTVStore(),
+    init(
+        castSource: (any CastStreamSource)? = nil, recorder: (any RemoteWatchRecorder)? = nil,
+        tvStore: PairedTVStore = PairedTVStore(),
         pairing: LoungePairing = LoungePairing()
     ) {
         self.castSource = castSource
+        self.recorder = recorder
         self.tvStore = tvStore
         self.pairing = pairing
         pairedTVs = tvStore.load()
@@ -84,7 +105,10 @@ public final class RemotePlaybackController {
         }
     }
 
-    /// Whether the screen has received `video` and is starting or playing it.
+    /// Whether the video travels through this phone, rather than playing in the YouTube app on the screen.
+    private var isDirect: Bool { youTubeAppConnection != nil }
+
+    /// Whether `video` has started on the screen, as far as the screen tells.
     public var hasTakenOver: Bool { video != nil && pendingLoad == nil }
 
     public var isPlaying: Bool { status?.state == .playing || status?.state == .buffering }
@@ -202,6 +226,8 @@ public final class RemotePlaybackController {
     }
 
     private func reset() {
+        finishRecording()
+        resumption?.cancel()
         attempt += 1
         preparation?.cancel()
         preparation = nil
@@ -235,12 +261,17 @@ public final class RemotePlaybackController {
                 new.videoId = status?.videoId
                 new.duration = new.duration ?? status?.duration
             }
+            // The position at the end, before the screen reports none.
+            if new.state == .idle { finishRecording() }
             if let id = new.videoId, id != video?.id { video = nil }
             set(new)
+            if isDirect, let video, new.state == .playing || new.state == .paused {
+                recorder?.record(video, load: loadCount, position: new.position, duration: new.duration)
+            }
         case .volume(let new):
             volume = new
-        case .loadFailed(let videoId):
-            handleLoadFailure(videoId)
+        case .loadFailed(let id):
+            handleLoadFailure(id)
         case .nothingPlaying:
             // Also sent for the previous video while the one just loaded is on its way.
             guard !awaitsLoadedVideo else { return }
@@ -268,7 +299,20 @@ public final class RemotePlaybackController {
     //
     // Each one updates the state right away; the screen confirms or corrects it later.
 
+    /// Plays `video` from where the user left off. The YouTube app on a screen starts it from the beginning.
+    public func resume(_ video: Video) {
+        resumption?.cancel()
+        guard isDirect, let recorder else { return load(video) }
+        resumption = Task {
+            let position = await recorder.savedPosition(of: video.id)
+            guard !Task.isCancelled else { return }
+            load(video, position: position)
+        }
+    }
+
     public func load(_ video: Video, position: TimeInterval = 0) {
+        resumption?.cancel()
+        finishRecording()
         if !awaitsLoadedVideo { replacedVideoId = status?.videoId }
         self.video = video
         startPosition = position
@@ -279,34 +323,43 @@ public final class RemotePlaybackController {
         loadCount += 1
         pendingLoad = loadCount
         set(RemoteStatus(videoId: video.id, state: .buffering, position: position, duration: video.duration))
-        send(.load(videoId: video.id, position: position))
+        send(.load(videoId: video.id, position: position, id: loadCount))
     }
 
     /// Sends the video that failed to the YouTube app on the same screen.
     public func playFailedVideoInYouTubeApp() async {
         guard let failedVideo, let youTubeAppConnection else { return }
         let position = startPosition
-        if await youTubeAppConnection() { load(failedVideo, position: position) }
+        if await youTubeAppConnection() {
+            load(failedVideo, position: position)
+        } else if phase == .disconnected, message != nil {
+            // It failed rather than being cancelled, so the user can try again.
+            self.failedVideo = failedVideo
+            self.youTubeAppConnection = youTubeAppConnection
+            startPosition = position
+        }
     }
 
-    /// Loads a video and waits until the screen has received it. Returns whether that worked.
+    /// Loads a video and waits until it has started on the screen. Returns whether that worked.
     public func handOver(_ video: Video, position: TimeInterval) async -> Bool {
         load(video, position: position)
         await lastSend?.value
+        await startCheck?.value
         return hasTakenOver && self.video?.id == video.id
     }
 
-    private func finishLoad(_ load: Int, of videoId: String, isDelivered: Bool) {
+    private func finishLoad(_ load: Int, hasStarted: Bool) {
         guard load == pendingLoad else { return }
         pendingLoad = nil
-        if !isDelivered { handleLoadFailure(videoId) }
+        if !hasStarted { handleLoadFailure(load) }
     }
 
-    private func handleLoadFailure(_ videoId: String) {
-        // The user may have picked another video in the meantime.
-        guard videoId == video?.id else { return }
+    private func handleLoadFailure(_ load: Int) {
+        // The user may have loaded another video, or this one again, in the meantime.
+        guard load == loadCount, video != nil else { return }
         // Playback can also fail halfway.
         startPosition = position()
+        finishRecording()
         awaitsLoadedVideo = false
         pendingLoad = nil
         let (title, screen) = (video?.title ?? "", screenName ?? "")
@@ -320,6 +373,11 @@ public final class RemotePlaybackController {
         status = nil
     }
 
+    private func finishRecording() {
+        guard isDirect, video != nil else { return }
+        recorder?.finish(position: position(), duration: status?.duration)
+    }
+
     public func togglePlayback() {
         guard var new = status else { return }
         new.position = position()
@@ -330,9 +388,11 @@ public final class RemotePlaybackController {
 
     public func seek(to position: TimeInterval) {
         guard var new = status else { return }
+        let old = self.position()
         new.position = max(0, min(position, new.duration ?? position))
         set(new)
         send(.seek(new.position))
+        if isDirect { recorder?.recordSeek(to: new.position, from: old, duration: new.duration) }
     }
 
     public func skip(by seconds: TimeInterval) { seek(to: position() + seconds) }
@@ -345,7 +405,6 @@ public final class RemotePlaybackController {
     private func send(_ command: RemoteCommand) {
         guard let session else { return }
         let previous = lastSend
-        let load = loadCount
         lastSend = Task {
             // Cancelling the last command cancels all that are still waiting.
             await withTaskCancellationHandler {
@@ -355,9 +414,10 @@ public final class RemotePlaybackController {
             }
             guard !Task.isCancelled else { return }
             let isDelivered = await session.send(command)
-            if case .load(let videoId, _) = command, self.session === session {
-                finishLoad(load, of: videoId, isDelivered: isDelivered)
-            }
+            guard case .load(_, _, let load) = command, self.session === session else { return }
+            guard isDelivered else { return finishLoad(load, hasStarted: false) }
+            // Not part of the queue: the user can pause or replace a video that is still starting.
+            startCheck = Task { finishLoad(load, hasStarted: await session.waitForStart()) }
         }
     }
 

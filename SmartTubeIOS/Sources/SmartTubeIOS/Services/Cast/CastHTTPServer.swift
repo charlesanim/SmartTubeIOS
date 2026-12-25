@@ -68,14 +68,20 @@ actor CastHTTPServer: CastMediaServer {
         return url
     }
 
+    func rest() async {
+        let old = keepAwake
+        // First, so that a stream served in the meantime gets a new one.
+        keepAwake = nil
+        await old?.stop()
+    }
+
     func stop() async {
         isStopped = true
         requests.values.forEach { $0.cancel() }
         requests = [:]
         listener?.cancel()
         listener = nil
-        await keepAwake?.stop()
-        keepAwake = nil
+        await rest()
     }
 
     private func startedPort() async throws -> UInt16 {

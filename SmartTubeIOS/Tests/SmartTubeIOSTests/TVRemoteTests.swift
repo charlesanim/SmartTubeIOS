@@ -297,13 +297,16 @@ private actor FakeSession: RemotePlaybackSession {
     private let losesCommands: Bool
     private let deliveredCommands: Int
     private let isSlow: Bool
+    /// Decides whether videos start; they do right away without it.
+    private let starts: AsyncStream<Bool>?
     private(set) var commands: [RemoteCommand] = []
     private(set) var isDisconnected = false
 
     init(
         fails: Bool = false, endsWhileConnecting: Bool = false, losesCommands: Bool = false,
-        deliveredCommands: Int = 0, isSlow: Bool = false
+        deliveredCommands: Int = 0, isSlow: Bool = false, starts: AsyncStream<Bool>? = nil
     ) {
+        self.starts = starts
         self.isSlow = isSlow
         self.fails = fails
         self.losesCommands = losesCommands
@@ -324,11 +327,30 @@ private actor FakeSession: RemotePlaybackSession {
         if isSlow { for _ in 0..<100 { await Task.yield() } }
         return !losesCommands || commands.count <= deliveredCommands
     }
+    func waitForStart() async -> Bool {
+        guard let starts else { return true }
+        for await start in starts { return start }
+        return false
+    }
     func disconnect() {
         isDisconnected = true
         continuation.yield(.disconnected)
         continuation.finish()
     }
+}
+
+@MainActor
+private final class FakeRecorder: RemoteWatchRecorder {
+    private(set) var log: [String] = []
+
+    func savedPosition(of videoId: String) -> TimeInterval { 42 }
+    func record(_ video: Video, load: Int, position: TimeInterval, duration: TimeInterval?) {
+        log.append("\(video.id) \(load) \(Int(position))")
+    }
+    func recordSeek(to target: TimeInterval, from position: TimeInterval, duration: TimeInterval?) {
+        log.append("seek \(Int(target))")
+    }
+    func finish(position: TimeInterval, duration: TimeInterval?) { log.append("finish \(Int(position))") }
 }
 
 @MainActor
@@ -338,8 +360,8 @@ struct RemotePlaybackControllerTests {
     private let store = PairedTVStore(keychainService: "test-tv-\(UUID().uuidString)")
     private let video = Video(id: "v", title: "T", channelTitle: "C", duration: 100)
 
-    private func makeController() -> RemotePlaybackController {
-        RemotePlaybackController(tvStore: store, pairing: LoungePairing(transport: FakeTV()))
+    private func makeController(recorder: FakeRecorder? = nil) -> RemotePlaybackController {
+        RemotePlaybackController(recorder: recorder, tvStore: store, pairing: LoungePairing(transport: FakeTV()))
     }
 
     /// Lets the controller's event task catch up with what the session yielded.
@@ -365,7 +387,7 @@ struct RemotePlaybackControllerTests {
         controller.seek(to: 500)
         #expect(controller.position() == 100)
         await controller.lastSend?.value
-        #expect(await session.commands == [.load(videoId: "v", position: 5), .pause, .seek(100)])
+        #expect(await session.commands == [.load(videoId: "v", position: 5, id: 1), .pause, .seek(100)])
 
         controller.disconnect()
         #expect(controller.phase == .disconnected)
@@ -458,6 +480,43 @@ struct RemotePlaybackControllerTests {
         #expect(controller.hasTakenOver)
     }
 
+    @Test("A handover waits until the video has started, and fails with it")
+    func handOverWaitsForStart() async {
+        let controller = makeController()
+        let (starts, continuation) = AsyncStream<Bool>.makeStream()
+        let session = FakeSession(starts: starts)
+        _ = await controller.connect(to: "Den") { session }
+        let handover = Task { await controller.handOver(video, position: 5) }
+        for _ in 0..<1000 where await session.commands.isEmpty { await Task.yield() }
+        for _ in 0..<100 { await Task.yield() }
+        #expect(!controller.hasTakenOver)
+        continuation.yield(false)
+        #expect(await !handover.value)
+        #expect(controller.message != nil)
+    }
+
+    @Test("Records what plays through the phone, and resumes it where the user left off")
+    func records() async {
+        let recorder = FakeRecorder()
+        let controller = makeController(recorder: recorder)
+        let session = FakeSession()
+        _ = await controller.connect(to: "Den", youTubeApp: { false }, makeSession: { session })
+        controller.resume(video)
+        await waitUntil { controller.video != nil }
+        #expect(controller.position() == 42)
+        session.continuation.yield(.status(RemoteStatus(videoId: "v", state: .paused, position: 50, duration: 100)))
+        await waitUntil { controller.status?.position == 50 }
+        controller.seek(to: 60)
+        controller.disconnect()
+        #expect(recorder.log == ["v 1 50", "seek 60", "finish 60"])
+
+        // The YouTube app on a TV keeps its own history.
+        _ = await controller.connect(to: "Den") { FakeSession() }
+        controller.resume(video)
+        controller.disconnect()
+        #expect(recorder.log.count == 3)
+    }
+
     @Test("When the same video is loaded twice, the second load decides")
     func overlappingLoads() async {
         let controller = makeController()
@@ -534,16 +593,40 @@ struct RemotePlaybackControllerTests {
             to: "Den", youTubeApp: { await controller.connect(to: "Den") { youTube } }, makeSession: { direct })
         #expect(connected)
         controller.load(video, position: 7)
-        direct.continuation.yield(.loadFailed(videoId: "v"))
+        direct.continuation.yield(.loadFailed(id: 1))
         await waitUntil { controller.failedVideo != nil }
         #expect(controller.isConnected)
         #expect(controller.message != nil)
 
         await controller.playFailedVideoInYouTubeApp()
         await controller.lastSend?.value
-        #expect(await youTube.commands == [.load(videoId: "v", position: 7)])
+        #expect(await youTube.commands == [.load(videoId: "v", position: 7, id: 2)])
         #expect(controller.failedVideo == nil)
         #expect(controller.message == nil)
+    }
+
+    @Test("The YouTube app can be tried again after it couldn't be reached")
+    func retriesYouTubeApp() async {
+        let controller = makeController()
+        let direct = FakeSession()
+        let youTube = FakeSession()
+        var attempts = 0
+        _ = await controller.connect(
+            to: "Den",
+            youTubeApp: {
+                attempts += 1
+                let fails = attempts == 1
+                return await controller.connect(to: "Den") { fails ? FakeSession(fails: true) : youTube }
+            }, makeSession: { direct })
+        controller.load(video, position: 7)
+        direct.continuation.yield(.loadFailed(id: 1))
+        await waitUntil { controller.failedVideo != nil }
+        await controller.playFailedVideoInYouTubeApp()
+        #expect(controller.failedVideo == video)
+        #expect(controller.message != nil)
+        await controller.playFailedVideoInYouTubeApp()
+        await controller.lastSend?.value
+        #expect(await youTube.commands == [.load(videoId: "v", position: 7, id: 2)])
     }
 
     @Test("A failed video resumes where it got to, and one that was replaced doesn't count")
@@ -553,17 +636,18 @@ struct RemotePlaybackControllerTests {
         let youTube = FakeSession()
         _ = await controller.connect(
             to: "Den", youTubeApp: { await controller.connect(to: "Den") { youTube } }, makeSession: { direct })
+        controller.load(video)
         controller.load(video, position: 7)
-        direct.continuation.yield(.loadFailed(videoId: "older"))
+        direct.continuation.yield(.loadFailed(id: 1))
         direct.continuation.yield(.status(RemoteStatus(videoId: "v", state: .paused, position: 50, duration: nil)))
         await waitUntil { controller.status?.position == 50 }
         #expect(controller.video == video)
 
-        direct.continuation.yield(.loadFailed(videoId: "v"))
+        direct.continuation.yield(.loadFailed(id: 2))
         await waitUntil { controller.failedVideo != nil }
         await controller.playFailedVideoInYouTubeApp()
         await controller.lastSend?.value
-        #expect(await youTube.commands == [.load(videoId: "v", position: 50)])
+        #expect(await youTube.commands == [.load(videoId: "v", position: 50, id: 3)])
     }
 
     @Test("Cancelling also cancels a session that is still being prepared")

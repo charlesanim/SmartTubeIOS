@@ -109,7 +109,9 @@ public final class PlayerStateStore {
         let hostView = PersistentPlayerHostView()
         hostView.playerLayer.player = vm.player
         self.playerHostView = hostView
-        self.remote = RemotePlaybackController(castSource: YouTubeCastStreamSource(api: api))
+        self.remote = RemotePlaybackController(
+            castSource: YouTubeCastStreamSource(api: api),
+            recorder: CastWatchRecorder(api: api) { vm.settings.historyState == .enabled })
     }
 
     // MARK: - Actions

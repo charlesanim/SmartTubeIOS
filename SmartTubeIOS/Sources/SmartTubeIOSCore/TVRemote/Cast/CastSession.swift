@@ -34,6 +34,8 @@ public protocol CastStreamSource: Sendable {
 public protocol CastMediaServer: Sendable {
     /// Returns the address of the stream for a device that reaches this phone at `host`.
     func serve(_ stream: CastStream, host: String) async throws -> URL
+    /// The TV has nothing to play until the next stream is served.
+    func rest() async
     func stop() async
 }
 
@@ -62,11 +64,15 @@ public actor CastSession: RemotePlaybackSession {
     private var launch: CheckedContinuation<Void, any Error>?
     private var requestID = 0
     private var videoId: String?
+    private var loadID = 0
     /// Identifies the loaded video on the device. Commands must carry it.
     private var mediaSessionID: Int?
     /// The LOAD that hasn't been answered yet. Until then, statuses may be about the previous video.
     private var pendingLoadID: Int?
-    private var loadTimer: Task<Void, Never>?
+    /// Whether the video hasn't begun to play yet. The device answers a LOAD before that.
+    private var isStarting = false
+    private var startTimer: Task<Void, Never>?
+    private var startWaiters: [CheckedContinuation<Bool, Never>] = []
     /// What to do once the pending LOAD has been answered.
     private var waitingCommands: [[String: Any]] = []
     /// Unanswered LOADs that another video replaced. If one still starts, it is stopped.
@@ -126,7 +132,7 @@ public actor CastSession: RemotePlaybackSession {
         guard !isEnded else { return false }
         do {
             switch command {
-            case .load(let videoId, let position): return await load(videoId, position: position)
+            case .load(let videoId, let position, let id): return await load(videoId, position: position, id: id)
             case .play: try await control(["type": "PLAY"])
             case .pause: try await control(["type": "PAUSE"])
             case .seek(let position): try await control(["type": "SEEK", "currentTime": position])
@@ -145,13 +151,19 @@ public actor CastSession: RemotePlaybackSession {
         }
     }
 
+    public func waitForStart() async -> Bool {
+        guard isStarting else { return mediaSessionID != nil && !isEnded }
+        return await withCheckedContinuation { startWaiters.append($0) }
+    }
+
     public func disconnect() async { await fail(CastError.connectionLost) }
 
     // MARK: - Commands
 
-    private func load(_ videoId: String, position: TimeInterval) async -> Bool {
+    private func load(_ videoId: String, position: TimeInterval, id: Int) async -> Bool {
         await stopCurrentVideo()
         self.videoId = videoId
+        loadID = id
         do {
             guard let host = await channel.localHost() else { throw CastError.connectionLost }
             let (stream, url) = try await servedStream(for: videoId, host: host)
@@ -169,14 +181,14 @@ public actor CastSession: RemotePlaybackSession {
             ]
             // Without a position, a live stream starts at the current moment.
             if !stream.isLive { request["currentTime"] = position }
-            let id = requestID + 1
-            pendingLoadID = id
-            startLoadTimer(for: id)
+            pendingLoadID = requestID + 1
+            isStarting = true
+            startTimer = Task { await failUnlessStarted(load: id) }
             try await post(CastMessage.Namespace.media, request, to: app.transportID)
             return true
         } catch {
             castLog.error("load failed: \(error.logDescription, privacy: .public)")
-            reportLoadFailure()
+            await reportLoadFailure()
             return false
         }
     }
@@ -198,16 +210,24 @@ public actor CastSession: RemotePlaybackSession {
         throw lastError
     }
 
-    /// Without an answer, the controls would wait forever.
-    private func startLoadTimer(for id: Int) {
-        loadTimer?.cancel()
-        loadTimer = Task {
-            do { try await sleep(Self.loadTimeout) } catch { return }
-            guard !Task.isCancelled, pendingLoadID == id else { return }
-            castLog.error("load timed out")
-            replacedLoadIDs.insert(id)
-            reportLoadFailure()
-        }
+    /// Without an answer, or while the device buffers forever, the controls would wait forever.
+    private func failUnlessStarted(load id: Int) async {
+        do { try await sleep(Self.loadTimeout) } catch { return }
+        guard !Task.isCancelled, isStarting, loadID == id else { return }
+        castLog.error("load timed out")
+        // Stopping the video would cancel this task along with the timer.
+        startTimer = nil
+        await stopCurrentVideo()
+        // Another video may have been loaded in the meantime.
+        guard loadID == id else { return }
+        await reportLoadFailure()
+    }
+
+    private func endStart(isPlaying: Bool) {
+        isStarting = false
+        startTimer?.cancel()
+        startWaiters.forEach { $0.resume(returning: isPlaying) }
+        startWaiters = []
     }
 
     /// Finding the next stream takes a moment and can fail, and until it has loaded, the previous
@@ -215,7 +235,7 @@ public actor CastSession: RemotePlaybackSession {
     private func stopCurrentVideo() async {
         if let pendingLoadID { replacedLoadIDs.insert(pendingLoadID) }
         pendingLoadID = nil
-        loadTimer?.cancel()
+        endStart(isPlaying: false)
         waitingCommands = []
         do {
             try await postMedia(["type": "STOP"])
@@ -302,7 +322,7 @@ public actor CastSession: RemotePlaybackSession {
         if ["LOAD_FAILED", "LOAD_CANCELLED", "INVALID_REQUEST"].contains(message.type) {
             // Loading another video cancels the one before. That isn't a failure.
             if let requestID { replacedLoadIDs.remove(requestID) }
-            if let pendingLoadID, requestID == pendingLoadID { reportLoadFailure() }
+            if let pendingLoadID, requestID == pendingLoadID { await reportLoadFailure() }
             return
         }
         guard message.type == "MEDIA_STATUS",
@@ -316,19 +336,21 @@ public actor CastSession: RemotePlaybackSession {
         if let pendingLoadID, requestID == pendingLoadID {
             mediaSessionID = id
             self.pendingLoadID = nil
-            loadTimer?.cancel()
         }
         guard id == mediaSessionID else { return }
 
+        let idleReason = status["idleReason"] as? String ?? ""
         let state: RemoteStatus.State
         switch status["playerState"] as? String {
         case "PLAYING": state = .playing
         case "PAUSED": state = .paused
         case "BUFFERING", "LOADING": state = .buffering
         default:
-            if status["idleReason"] as? String == "ERROR" { return reportLoadFailure() }
+            if idleReason == "ERROR" { return await reportLoadFailure() }
             state = .idle
         }
+        let hasEnded = state == .idle && !idleReason.isEmpty
+        if state == .playing || state == .paused || hasEnded { endStart(isPlaying: true) }
         let duration = ((status["media"] as? [String: Any])?["duration"] as? NSNumber)?.doubleValue
         continuation.yield(
             .status(
@@ -340,15 +362,18 @@ public actor CastSession: RemotePlaybackSession {
         let commands = waitingCommands
         waitingCommands = []
         for command in commands { try? await postMedia(command) }
+        // Unless another video is on its way already.
+        if hasEnded, mediaSessionID == id { await server.rest() }
     }
 
-    private func reportLoadFailure() {
+    private func reportLoadFailure() async {
         guard !isEnded else { return }
         pendingLoadID = nil
-        loadTimer?.cancel()
         mediaSessionID = nil
         waitingCommands = []
-        if let videoId { continuation.yield(.loadFailed(videoId: videoId)) }
+        continuation.yield(.loadFailed(id: loadID))
+        endStart(isPlaying: false)
+        await server.rest()
     }
 
     // MARK: - End
@@ -357,7 +382,7 @@ public actor CastSession: RemotePlaybackSession {
         guard !isEnded else { return }
         isEnded = true
         endError = error
-        loadTimer?.cancel()
+        endStart(isPlaying: false)
         launch?.resume(throwing: error)
         launch = nil
         continuation.yield(.disconnected)

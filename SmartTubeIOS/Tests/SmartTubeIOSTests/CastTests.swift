@@ -357,6 +357,7 @@ private struct FakeSource: CastStreamSource, CastMediaServer {
         return try #require(URL(string: "http://\(host)/\(stream.title)"))
     }
 
+    func rest() {}
     func stop() {}
 }
 
@@ -402,14 +403,15 @@ struct CastSessionTests {
         var events = session.events.makeAsyncIterator()
         _ = await events.next()
 
-        await session.send(.load(videoId: "bad", position: 0))
-        #expect(await events.next() == .loadFailed(videoId: "bad"))
-        await session.send(.load(videoId: "v", position: 0))
+        await session.send(.load(videoId: "bad", position: 0, id: 1))
+        #expect(await events.next() == .loadFailed(id: 1))
+        await session.send(.load(videoId: "v", position: 0, id: 2))
         await device.receive(Namespace.media, ["type": "LOAD_FAILED", "requestId": 2])
-        #expect(await events.next() == .loadFailed(videoId: "v"))
-        await session.send(.load(videoId: "w", position: 0))
+        #expect(await events.next() == .loadFailed(id: 2))
+        #expect(await !session.waitForStart())
+        await session.send(.load(videoId: "w", position: 0, id: 3))
         await device.receiveMedia("MEDIA_STATUS", request: 3, session: 2, state: "IDLE")
-        #expect(await events.next() == .loadFailed(videoId: "w"))
+        #expect(await events.next() == .loadFailed(id: 3))
         await session.disconnect()
     }
 
@@ -433,11 +435,57 @@ struct CastSessionTests {
         try await session.connect()
         var events = session.events.makeAsyncIterator()
         _ = await events.next()
-        await session.send(.load(videoId: "v", position: 0))
-        #expect(await events.next() == .loadFailed(videoId: "v"))
+        await session.send(.load(videoId: "v", position: 0, id: 1))
+        #expect(await events.next() == .loadFailed(id: 1))
         await device.receiveMedia("MEDIA_STATUS", request: 2)
         await device.waitFor("app STOP")
         await session.disconnect()
+    }
+
+    @Test("A video that only buffers hasn't started, and counts as failed in the end")
+    func bufferingTimesOut() async throws {
+        let device = FakeDevice()
+        let (timeout, passTimeout) = AsyncStream<Void>.makeStream()
+        let session = CastSession(channel: device, source: FakeSource(), server: FakeSource()) { duration in
+            guard duration == CastSession.loadTimeout else { return try await never(duration) }
+            for await _ in timeout { break }
+        }
+        try await session.connect()
+        var events = session.events.makeAsyncIterator()
+        _ = await events.next()
+        await session.send(.load(videoId: "v", position: 0, id: 1))
+        let start = Task { await session.waitForStart() }
+        await device.receiveMedia("MEDIA_STATUS", request: 2, state: "BUFFERING")
+        #expect(
+            await events.next() == .status(RemoteStatus(videoId: "v", state: .buffering, position: 0, duration: 100)))
+        passTimeout.yield()
+        #expect(await events.next() == .loadFailed(id: 1))
+        #expect(await !start.value)
+        #expect(await device.log.last == "app STOP")
+        await session.disconnect()
+    }
+
+    @Test("A video has started once it plays")
+    func reportsStart() async throws {
+        let device = FakeDevice()
+        let session = makeSession(device)
+        try await session.connect()
+        await session.send(.load(videoId: "v", position: 0))
+        let start = Task { await session.waitForStart() }
+        await device.receiveMedia("MEDIA_STATUS", request: 2, state: "BUFFERING")
+        await device.receiveMedia("MEDIA_STATUS")
+        #expect(await start.value)
+        #expect(await session.waitForStart())
+        await session.disconnect()
+    }
+
+    @Test("Ignores times that make no sense")
+    func ignoresInvalidTimes() {
+        func status(_ time: Double) -> RemoteStatus { RemoteStatus(state: .playing, position: time, duration: time) }
+        for time in [1e100, -1, .nan, .infinity] {
+            #expect(status(time) == RemoteStatus(state: .playing, position: 0, duration: nil))
+        }
+        #expect(status(5).duration == 5)
     }
 
     @Test("Ignores a volume that makes no sense")
@@ -487,8 +535,8 @@ struct CastSessionTests {
             await events.next() == .status(RemoteStatus(videoId: "w", state: .playing, position: 2, duration: 100)))
         #expect(await !device.log.contains("app PAUSE"))
 
-        await session.send(.load(videoId: "bad", position: 0))
-        #expect(await events.next() == .loadFailed(videoId: "bad"))
+        await session.send(.load(videoId: "bad", position: 0, id: 1))
+        #expect(await events.next() == .loadFailed(id: 1))
         #expect(await device.log.last == "app STOP")
         await session.disconnect()
     }

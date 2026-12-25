@@ -188,7 +188,7 @@ enum LoungeRequest {
 
     private static func encoded(_ command: RemoteCommand) -> (String, [(String, String)]) {
         switch command {
-        case .load(let videoId, let position):
+        case .load(let videoId, let position, _):
             (
                 "setPlaylist",
                 [
