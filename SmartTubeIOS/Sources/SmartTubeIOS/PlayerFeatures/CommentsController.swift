@@ -42,10 +42,10 @@ final class CommentsController {
         loadTask = Task {
             do {
                 let fetched = try await api.fetchComments(videoId: videoId)
-                guard loadedVideoId == videoId else { return }
+                guard !Task.isCancelled else { return }
                 comments = fetched
             } catch {
-                guard loadedVideoId == videoId else { return }
+                guard !Task.isCancelled else { return }
                 logError("fetchComments failed: \(String(describing: error))")
             }
             isLoading = false

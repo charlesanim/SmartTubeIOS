@@ -34,7 +34,7 @@ struct LiveChatParserTests {
                     {"timeoutMs":10000,"continuation":"T2","invalidationId":{"topic":"x"}}}],
                   "actions":[
                     {"addChatItemAction":{"item":{"liveChatTextMessageRenderer":{
-                      "id":"1","authorName":{"simpleText":"Ann"},
+                      "id":"1","authorExternalChannelId":"UCann","authorName":{"simpleText":"Ann"},
                       "authorPhoto":{"thumbnails":[{"url":"https://a/s"},{"url":"https://a/l"}]},
                       "message":{"runs":[{"text":"hi "},{"emoji":{"emojiId":"😀","shortcuts":[":grin:"]}},
                         {"emoji":{"emojiId":"UC/1","isCustomEmoji":true,"shortcuts":[":wave:"]}}]}}}}},
@@ -42,14 +42,19 @@ struct LiveChatParserTests {
                       {"liveChatTextMessageRenderer":{"id":"2","authorName":{"simpleText":"Host"},
                         "message":{"runs":[{"text":"Welcome"}]}}}}}}},
                     {"addChatItemAction":{"item":{"liveChatMembershipItemRenderer":{"id":"3"}}}},
-                    {"removeChatItemAction":{"targetItemId":"1"}}
+                    {"removeChatItemAction":{"targetItemId":"1"}},
+                    {"markChatItemsByAuthorAsDeletedAction":{"externalChannelId":"UCbad"}}
                   ]}}}
                 """#))
         #expect(
-            page.messages == [
-                LiveChatMessage(
-                    id: "1", author: "Ann", authorAvatarURL: URL(string: "https://a/l"), text: "hi 😀:wave:"),
-                LiveChatMessage(id: "2", author: "Host", authorAvatarURL: nil, text: "Welcome"),
+            page.events == [
+                .message(
+                    LiveChatMessage(
+                        id: "1", author: "Ann", authorChannelId: "UCann",
+                        authorAvatarURL: URL(string: "https://a/l"), text: "hi 😀:wave:")),
+                .message(LiveChatMessage(id: "2", author: "Host", authorAvatarURL: nil, text: "Welcome")),
+                .removeMessage(id: "1"),
+                .removeMessages(authorChannelId: "UCbad"),
             ])
         #expect(page.continuation == "T2")
         #expect(page.pollDelay == .seconds(10))
@@ -59,7 +64,7 @@ struct LiveChatParserTests {
     func endOfSession() throws {
         #expect(
             LiveChatParser.page(from: try json("{}"))
-                == LiveChatPage(messages: [], continuation: nil, pollDelay: nil))
+                == LiveChatPage(events: [], continuation: nil, pollDelay: nil))
     }
 }
 
@@ -81,9 +86,13 @@ private actor ScriptedChat: LiveChatFetching {
 @Suite("LiveChatController")
 struct LiveChatControllerTests {
 
+    private func message(_ id: String, from author: String = "a") -> LiveChatMessage {
+        LiveChatMessage(id: id, author: author, authorChannelId: author, authorAvatarURL: nil, text: id)
+    }
+
     private func page(_ ids: [String], next: String?, delay: Duration? = .seconds(3)) -> LiveChatPage {
         LiveChatPage(
-            messages: ids.map { LiveChatMessage(id: $0, author: "a", authorAvatarURL: nil, text: $0) },
+            events: ids.map { .message(message($0)) },
             continuation: next, pollDelay: delay)
     }
 
@@ -138,6 +147,41 @@ struct LiveChatControllerTests {
         let (controller, _) = await run([.success(page(ids, next: nil))])
         #expect(controller.messages.count == LiveChatController.maxMessages)
         #expect(controller.messages.last?.id == "249")
+    }
+
+    @Test("Removed messages disappear, also when the removal comes later, and stay away")
+    func removesMessages() async {
+        let (controller, _) = await run([
+            .success(
+                LiveChatPage(
+                    events: [
+                        .message(message("1")), .message(message("2", from: "b")), .message(message("3")),
+                        .removeMessage(id: "1"),
+                    ], continuation: "b", pollDelay: nil)),
+            .success(
+                LiveChatPage(events: [.removeMessages(authorChannelId: "b")], continuation: nil, pollDelay: nil)),
+            .success(page(["1", "2", "3", "4"], next: nil)),
+        ])
+        #expect(controller.messages.map(\.id) == ["3", "4"])
+    }
+
+    @Test("Old message IDs are forgotten")
+    func forgetsOldIds() async {
+        let ids = (0...LiveChatController.maxSeenIds).map(String.init)
+        let (controller, _) = await run([.success(page(ids, next: "b")), .success(page(["1000", "0"], next: nil))])
+        #expect(controller.messages.suffix(2).map(\.id) == ["1000", "0"])
+    }
+
+    @Test("Reports a live chat only for the video that has one")
+    func availability() async {
+        let live = LiveChatController(api: ScriptedChat([.success(page([], next: nil))]))
+        await live.checkAvailability(videoId: "v")
+        #expect(live.isAvailable(for: "v"))
+        #expect(!live.isAvailable(for: "other"))
+
+        let notLive = LiveChatController(api: ScriptedChat([]))
+        await notLive.checkAvailability(videoId: "v")
+        #expect(!notLive.isAvailable(for: "v"))
     }
 
     @Test("Cancelling stops the polling")

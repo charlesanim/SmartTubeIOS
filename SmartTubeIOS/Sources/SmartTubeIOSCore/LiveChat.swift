@@ -6,27 +6,37 @@ import Foundation
 public struct LiveChatMessage: Sendable, Identifiable, Equatable {
     public let id: String
     public let author: String
+    public let authorChannelId: String?
     public let authorAvatarURL: URL?
     public let text: String
 
-    public init(id: String, author: String, authorAvatarURL: URL?, text: String) {
+    public init(id: String, author: String, authorChannelId: String? = nil, authorAvatarURL: URL?, text: String) {
         self.id = id
         self.author = author
+        self.authorChannelId = authorChannelId
         self.authorAvatarURL = authorAvatarURL
         self.text = text
     }
 }
 
+/// One change to the chat. Order matters: a moderator can remove a message sent just before.
+public enum LiveChatEvent: Sendable, Equatable {
+    case message(LiveChatMessage)
+    case removeMessage(id: String)
+    /// A banned or timed-out viewer loses all their messages.
+    case removeMessages(authorChannelId: String)
+}
+
 /// The result of one live-chat poll.
 public struct LiveChatPage: Sendable, Equatable {
-    public let messages: [LiveChatMessage]
+    public let events: [LiveChatEvent]
     /// Token for the next poll; nil when the chat session is over.
     public let continuation: String?
     /// How long YouTube asks clients to wait before the next poll.
     public let pollDelay: Duration?
 
-    public init(messages: [LiveChatMessage], continuation: String?, pollDelay: Duration?) {
-        self.messages = messages
+    public init(events: [LiveChatEvent], continuation: String?, pollDelay: Duration?) {
+        self.events = events
         self.continuation = continuation
         self.pollDelay = pollDelay
     }

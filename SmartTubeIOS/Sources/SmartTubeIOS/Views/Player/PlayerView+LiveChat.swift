@@ -7,7 +7,7 @@ import SwiftUI
 extension PlayerView {
 
     @ViewBuilder var moreMenuLiveChatRow: some View {
-        if (vm.playerInfo?.video ?? video).isLive {
+        if (vm.playerInfo?.video ?? vm.currentVideo ?? video).isLive {
             Button {
                 showMoreMenu = false
                 showLiveChat = true
@@ -27,7 +27,8 @@ extension PlayerView {
     var liveChatOverlay: some View {
         LiveChatOverlayView(
             chat: vm.liveChat,
-            videoId: (vm.playerInfo?.video ?? video).id,
+            // `video` is the one this view opened with; `playerInfo` is empty while the next one loads.
+            videoId: vm.currentVideo?.id ?? video.id,
             onDismiss: { showLiveChat = false }
         )
     }
