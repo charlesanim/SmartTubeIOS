@@ -41,7 +41,7 @@ extension AuthService {
     func setActivePageId(_ pageId: String?) {
         activePageId = pageId
         ActiveChannel.shared.set(pageId: pageId)
-        Task { await tokenManager.setPageId(pageId) }
+        persist { tokens, _ in await tokens.setPageId(pageId) }
         NotificationCenter.default.post(name: .activeChannelDidChange, object: nil)
     }
 

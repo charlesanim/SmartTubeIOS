@@ -192,10 +192,11 @@ public struct VideoCardView: View {
                             )
                             return
                         }
+                        let account = WatchLaterMembershipStore.shared.account
                         Task {
                             do {
                                 try await api.removeFromWatchLater(setVideoId: setVideoId)
-                                WatchLaterMembershipStore.shared.markRemoved(video.id)
+                                WatchLaterMembershipStore.shared.markRemoved(video.id, account: account)
                                 watchLaterAlert = DownloadAlertItem(
                                     title: String(localized: "Removed from Watch Later", bundle: .module),
                                     message: String(
@@ -214,10 +215,12 @@ public struct VideoCardView: View {
                     }
                 } else {
                     Button {
+                        let account = WatchLaterMembershipStore.shared.account
                         Task {
                             do {
                                 let setVideoId = try await api.addToWatchLater(videoId: video.id)
-                                WatchLaterMembershipStore.shared.markSaved(video, setVideoId: setVideoId)
+                                WatchLaterMembershipStore.shared.markSaved(
+                                    video, setVideoId: setVideoId, account: account)
                                 watchLaterAlert = DownloadAlertItem(
                                     title: String(localized: "Saved to Watch Later", bundle: .module),
                                     message: String(

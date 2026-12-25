@@ -42,6 +42,8 @@ public final class AuthService {
     public internal(set) var parkedAccounts: [ParkedAccount] = []
     /// Goes up with every finished sign-in, including one that adds another account.
     public internal(set) var completedSignIns = 0
+    /// Goes up whenever another account, or none, becomes active.
+    public internal(set) var accountSession = 0
     public var error: Error?
 
     /// Non-nil while waiting for the user to enter the code at youtube.com/activate.
@@ -75,6 +77,9 @@ public final class AuthService {
     var refreshToken: String?
     var tokenExpiry: Date?
     var pollTask: Task<Void, Never>?
+    /// The last queued Keychain write; see `persist`.
+    @ObservationIgnored var lastWrite: Task<Void, Never>?
+    @ObservationIgnored var webSessionCleanup: Task<Void, Never>?
 
     var credentialsFetcher = YouTubeClientCredentialsFetcher()
     // `openid` scope: required so that the token exchange response includes an id_token whose
@@ -113,6 +118,7 @@ public final class AuthService {
         self.parkedAccountStore = parkedAccountStore
         parkedAccounts = parkedAccountStore.load()
         loadFromKeychain()
+        removeActiveFromParked()
         // UI-testing override: treat the session as signed-in so the home feed
         // renders its full shelves (including the injected Shorts row) without
         // requiring real keychain credentials.
@@ -244,7 +250,8 @@ public final class AuthService {
     /// Signs out of the active account only. Parked accounts stay available in Settings.
     public func signOut() {
         clearSession()
-        Self.deleteGoogleSessionCookies()
+        endAccountSession()
+        startWebSessionCleanup()
         clearKeychain()
     }
 
@@ -282,7 +289,7 @@ public final class AuthService {
         clearSession()
         clearKeychain()
         parkedAccounts = []
-        parkedAccountStore.save([])
+        persist { _, store in store.save([]) }
         // Wipe both cookie stores (URLSession's binarycookies + WKWebView's
         // origin index). Without this, the IFrame would still see stale
         // cookies from the previous sign-in.
@@ -322,22 +329,29 @@ public final class AuthService {
     // MARK: - Proactive token refresh
 
     /// Schedules a background Task that sleeps until 5 minutes before expiry, then refreshes.
+    /// A failed refresh is retried with a growing delay, from 30 s to 10 min.
     func scheduleProactiveRefresh() {
         tokenRefreshTask?.cancel()
         guard let expiry = tokenExpiry, refreshToken != nil else { return }
-        let delay = max(expiry.timeIntervalSinceNow - 5 * 60, 0)
+        var delay = max(expiry.timeIntervalSinceNow - 5 * 60, 0)
         authLog.notice("scheduleProactiveRefresh() — refreshing in \(Int(delay))s")
         tokenRefreshTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard !Task.isCancelled, let self else { return }
-            guard self.isSignedIn, let refresh = self.refreshToken else { return }
-            let creds = await self.credentialsFetcher.credentials()
-            do {
-                try await self.refreshAccessToken(refreshToken: refresh, creds: creds)
-                authLog.notice("scheduleProactiveRefresh() — token refreshed ✅")
-                self.scheduleProactiveRefresh()
-            } catch {
-                authLog.error("scheduleProactiveRefresh() failed: \(String(describing: error))")
+            var retryDelay: TimeInterval = 30
+            while true {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard !Task.isCancelled, let self else { return }
+                guard self.isSignedIn, let refresh = self.refreshToken else { return }
+                let creds = await self.credentialsFetcher.credentials()
+                do {
+                    // Schedules the next refresh, which replaces this task.
+                    try await self.refreshAccessToken(refreshToken: refresh, creds: creds)
+                    authLog.notice("scheduleProactiveRefresh() — token refreshed ✅")
+                    return
+                } catch {
+                    authLog.error("scheduleProactiveRefresh() failed: \(String(describing: error))")
+                }
+                delay = retryDelay
+                retryDelay = min(retryDelay * 2, 10 * 60)
             }
         }
     }

@@ -140,7 +140,7 @@ public struct HomeView: View {
         }
         .task(id: auth.accessToken) {
             sectionVM.setSettingsProvider(store)
-            await homeVM.updateAuthToken(auth.accessToken)
+            await homeVM.updateAuthToken(auth.accessToken, account: auth.accountSession)
             await sectionVM.updateAuthToken(auth.accessToken)
         }
         .task(id: selectedSection) {

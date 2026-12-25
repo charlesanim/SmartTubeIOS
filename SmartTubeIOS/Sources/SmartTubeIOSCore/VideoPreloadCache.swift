@@ -167,6 +167,9 @@ public actor VideoPreloadCache {
 
     // MARK: - Public: auth token
 
+    /// Goes up whenever another account, or none, becomes active.
+    public private(set) var accountSession = 0
+
     /// Forward the current auth token so prefetch requests can make authenticated calls.
     /// Call this from PlaybackViewModel.updateAuthToken and at app launch.
     public func setAuthToken(_ token: String?) async {
@@ -393,14 +396,18 @@ public actor VideoPreloadCache {
         touch(videoId)
     }
 
-    public func store(trackingURLs: PlaybackTrackingURLs?, for videoId: String) {
+    /// `session` is the `accountSession` in which the request was made.
+    public func store(trackingURLs: PlaybackTrackingURLs?, for videoId: String, session: Int? = nil) {
+        guard session == nil || session == accountSession else { return }
         cacheLog.debug(
             "[store] trackingURLs \(videoId, privacy: .public) present=\(trackingURLs != nil, privacy: .public)")
         trackingCache[videoId] = CacheEntry(value: trackingURLs, storedAt: .init(), ttl: Self.trackingTTL)
         touch(videoId)
     }
 
-    public func store(nextInfo: NextInfo, for videoId: String) {
+    /// `session` is the `accountSession` in which the request was made.
+    public func store(nextInfo: NextInfo, for videoId: String, session: Int? = nil) {
+        guard session == nil || session == accountSession else { return }
         cacheLog.debug(
             "[store] nextInfo \(videoId, privacy: .public) related=\(nextInfo.relatedVideos.count, privacy: .public) chapters=\(nextInfo.chapters.count, privacy: .public)"
         )
@@ -490,6 +497,15 @@ public actor VideoPreloadCache {
 
     // MARK: - Public: auth invalidation
 
+    /// Call when another account, or none, becomes active. Requests already under way for the
+    /// old one can no longer store their results.
+    public func endAccountSession() async {
+        accountSession += 1
+        evictAuthSensitiveData()
+        await api.setAuthToken(nil)
+        await api.setSAPISID(nil)
+    }
+
     /// Call on sign-out: tracking URLs and like-status in nextInfo are account-bound.
     public func evictAuthSensitiveData() {
         cacheLog.notice(
@@ -536,6 +552,7 @@ public actor VideoPreloadCache {
     ) async {
         guard !Task.isCancelled else { return }
         let startedAt = Date()
+        let session = accountSession
         let allowed = allowedPrefetchDataTypes
         cacheLog.notice(
             "[prefetch] START \(videoId, privacy: .public) allowed=\(allowed.sorted().joined(separator: ","), privacy: .public)"
@@ -580,8 +597,8 @@ public actor VideoPreloadCache {
 
         if let player { store(playerInfo: player, for: videoId) }
         let tracking: PlaybackTrackingURLs? = player?.trackingURLs
-        store(trackingURLs: tracking, for: videoId)
-        if let next { store(nextInfo: next, for: videoId) }
+        store(trackingURLs: tracking, for: videoId, session: session)
+        if let next { store(nextInfo: next, for: videoId, session: session) }
         if let cards { store(endCards: cards, for: videoId) }
         store(sponsorSegments: sponsor, for: videoId)
         if let dearrow { store(deArrowBranding: dearrow, for: videoId) }

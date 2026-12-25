@@ -73,11 +73,21 @@ struct LiveChatParserTests {
 /// Replays scripted answers. When the script runs out, the video has no live chat, which ends `run`.
 private actor ScriptedChat: LiveChatFetching {
     private var pages: [Result<LiveChatPage, URLError>]
+    private var tokenFailures: Int
     private(set) var delays: [Duration] = []
 
-    init(_ pages: [Result<LiveChatPage, URLError>]) { self.pages = pages }
+    init(_ pages: [Result<LiveChatPage, URLError>], tokenFailures: Int = 0) {
+        self.pages = pages
+        self.tokenFailures = tokenFailures
+    }
 
-    func fetchLiveChatToken(videoId: String) throws -> String? { pages.isEmpty ? nil : "start" }
+    func fetchLiveChatToken(videoId: String) throws -> String? {
+        if tokenFailures > 0 {
+            tokenFailures -= 1
+            throw URLError(.notConnectedToInternet)
+        }
+        return pages.isEmpty ? nil : "start"
+    }
     func fetchLiveChat(continuation: String) throws -> LiveChatPage { try pages.removeFirst().get() }
     func recordSleep(_ delay: Duration) { delays.append(delay) }
 }
@@ -182,6 +192,51 @@ struct LiveChatControllerTests {
         let notLive = LiveChatController(api: ScriptedChat([]))
         await notLive.checkAvailability(videoId: "v")
         #expect(!notLive.isAvailable(for: "v"))
+    }
+
+    @Test("Checking for a live chat goes on after a failure, but not forever")
+    func availabilityRetries() async {
+        let chat = ScriptedChat([.success(page([], next: nil))], tokenFailures: 2)
+        let controller = LiveChatController(api: chat, sleep: { await chat.recordSleep($0) })
+        await controller.checkAvailability(videoId: "v")
+        #expect(controller.isAvailable(for: "v"))
+        #expect(await chat.delays == [.seconds(1), .seconds(2)])
+
+        let offline = ScriptedChat([], tokenFailures: .max)
+        let other = LiveChatController(api: offline, sleep: { await offline.recordSleep($0) })
+        await other.checkAvailability(videoId: "v")
+        #expect(await offline.delays.count == LiveChatController.maxAvailabilityChecks)
+    }
+
+    @Test("Reopening the panel starts over, so messages removed in the meantime are gone")
+    func reopening() async {
+        let chat = ScriptedChat([
+            .success(page(["1", "2"], next: "b")), .failure(URLError(.cancelled)),
+            .success(page(["2", "3"], next: nil)),
+        ])
+        // The second pause comes after the failure; the panel closes there.
+        let controller = LiveChatController(
+            api: chat,
+            sleep: {
+                await chat.recordSleep($0)
+                if await chat.delays.count == 2 { throw CancellationError() }
+            })
+        await controller.run(videoId: "v")
+        #expect(controller.messages.map(\.id) == ["1", "2"])
+        await controller.run(videoId: "v")
+        #expect(controller.messages.map(\.id) == ["2", "3"])
+    }
+
+    @Test("A message still on screen isn't added twice, however old its ID is")
+    func skipsVisibleRepeats() async {
+        let removed = (0...LiveChatController.maxSeenIds).map { "x\($0)" }
+        let events: [LiveChatEvent] =
+            [.message(message("1"))] + removed.flatMap { [.message(message($0)), .removeMessage(id: $0)] }
+        let (controller, _) = await run([
+            .success(LiveChatPage(events: events, continuation: "b", pollDelay: nil)),
+            .success(page(["1", "2"], next: nil)),
+        ])
+        #expect(controller.messages.map(\.id) == ["1", "2"])
     }
 
     @Test("Cancelling stops the polling")

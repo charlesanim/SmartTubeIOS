@@ -634,6 +634,16 @@ extension PlaybackViewModel {
                 }
             }
 
+            // A newer load() has its own state by now; don't overwrite it.
+            try Task.checkCancellation()
+            // Everything the fallback clients need too. YouTube usually gives the iOS client
+            // no stream URLs, so the fetch below throws and one of them plays the video.
+            let sponsorCached = applyCachedSponsorSegments(cached, for: video)
+            phase2Input = Phase2Input(
+                videoId: video.id, cached: cached, trackingURLs: cachedTrackingURLs,
+                authTrackingTask: authTrackingTask, sponsorCached: sponsorCached)
+            await loadSavedPosition(for: video)
+
             // Fetch player info using the iOS client (unauthenticated).
             // If YouTube returns UNPLAYABLE/LOGIN_REQUIRED and the user is signed in,
             // automatically retry with the authenticated TV client before showing an error.
@@ -724,51 +734,6 @@ extension PlaybackViewModel {
             let prefURL = info.preferredStreamURL
             playerLog.notice("preferredStreamURL=\(prefURL?.absoluteString.prefix(120) ?? "nil")")
 
-            // --- SponsorBlock ---
-            // Segments from the cache are applied inline (fast path, zero network cost).
-            // Stale segments are applied immediately and revalidated in Phase 2.
-            // When not cached, the fetch is deferred to Phase 2 (runs concurrently with
-            // AVPlayer buffering) so it does not block the spinner.
-            sponsorSegments = []
-            let channelIsExcluded =
-                video.channelId.map {
-                    settings.sponsorBlockExcludedChannels.keys.contains($0)
-                } ?? false
-            playerLog.notice(
-                "[sponsorBlock] enabled=\(settings.sponsorBlockEnabled) channelExcluded=\(channelIsExcluded) categories=\(settings.activeSponsorCategories.count)"
-            )
-            var sponsorCached = false
-            if settings.sponsorBlockEnabled, !channelIsExcluded {
-                if let cachedSegments = cached.sponsorSegments {
-                    // Cache hit (fresh or stale) — apply immediately.
-                    let isStaleSponsor = cached.staleFields.contains(.sponsorSegments)
-                    let minDur = settings.sponsorBlockMinSegmentDuration
-                    let filtered =
-                        minDur > 0
-                        ? cachedSegments.filter { ($0.end - $0.start) >= minDur }
-                        : cachedSegments
-                    sponsorSegments = filtered
-                    let sbCacheLabel = isStaleSponsor ? "STALE" : "HIT"
-                    playerLog.notice(
-                        "[sponsorBlock] cache \(sbCacheLabel): \(cachedSegments.count) raw -> \(filtered.count) applied"
-                    )
-                    // Mark as "not fully cached" only when stale so Phase 2 revalidates.
-                    sponsorCached = !isStaleSponsor
-                } else {
-                    playerLog.notice("[sponsorBlock] cache MISS — will fetch in phase2")
-                }
-                // Full miss or stale: Phase 2 will fetch or revalidate.
-            } else {
-                playerLog.notice("[sponsorBlock] skipped (disabled or channel excluded)")
-                sponsorCached = true  // disabled/excluded — no fetch needed in Phase 2
-            }
-
-            // Restore saved watch position (mirrors VideoStateController)
-            let savedState = await VideoStateStore.shared.state(for: video.id)
-            if let pos = savedState?.position, pos > 5 {
-                savedPositionToRestore = pos
-                playerLog.notice("Restoring position \(Int(pos))s for \(video.id)")
-            }
             // Filter the quality picker to only heights that the HLS manifest actually
             // offers. The iOS player response lists all adaptive CDN formats at every
             // quality, but the HLS variant playlist may omit qualities the CDN has not
@@ -803,7 +768,7 @@ extension PlaybackViewModel {
                     playerLog.notice("⚠️ adaptive-only iOS response — trying adaptive composition (c=IOS may be rqh=0)")
                     if await tryAllStreams(video: video, info: info, label: "iOS", skipMuxed: true) { return }
                     playerLog.notice("⚠️ iOS adaptive composition failed — retrying exhaustively")
-                    await exhaustiveRetry(video: video, originalError: nil, playerInfo: info, cached: cached)
+                    await exhaustiveRetry(video: video, originalError: nil, playerInfo: info)
                     return
                 }
                 playerLog.error("❌ No stream URL after successful parse (should not happen)")
@@ -817,7 +782,7 @@ extension PlaybackViewModel {
             if info.hlsURL == nil {
                 playerLog.notice(
                     "⚠️ iOS response: no HLS — routing to exhaustiveRetry for adaptive quality before muxed fallback")
-                await exhaustiveRetry(video: video, originalError: nil, playerInfo: info, cached: cached)
+                await exhaustiveRetry(video: video, originalError: nil, playerInfo: info)
                 return
             }
             // For initial load always use the master HLS manifest so that AVPlayer
@@ -1287,7 +1252,53 @@ extension PlaybackViewModel {
         }
     }
 
+    // MARK: - Preparation shared with the fallback clients
+
+    /// Applies cached SponsorBlock segments, at no network cost. Returns false if Phase 2 has to
+    /// fetch or revalidate them; it does so while the player buffers, so the spinner isn't held up.
+    func applyCachedSponsorSegments(_ cached: CachedVideoData, for video: Video) -> Bool {
+        sponsorSegments = []
+        let channelIsExcluded = video.channelId.map { settings.sponsorBlockExcludedChannels.keys.contains($0) } ?? false
+        playerLog.notice(
+            "[sponsorBlock] enabled=\(settings.sponsorBlockEnabled) channelExcluded=\(channelIsExcluded) categories=\(settings.activeSponsorCategories.count)"
+        )
+        guard settings.sponsorBlockEnabled, !channelIsExcluded else { return true }
+        guard let segments = cached.sponsorSegments else {
+            playerLog.notice("[sponsorBlock] cache MISS — will fetch in phase2")
+            return false
+        }
+        let minDuration = settings.sponsorBlockMinSegmentDuration
+        sponsorSegments = segments.filter { minDuration <= 0 || $0.end - $0.start >= minDuration }
+        let isStale = cached.staleFields.contains(.sponsorSegments)
+        playerLog.notice(
+            "[sponsorBlock] cache \(isStale ? "STALE" : "HIT"): \(segments.count) raw -> \(sponsorSegments.count) applied"
+        )
+        return !isStale
+    }
+
+    /// Looks up where the user left off (mirrors VideoStateController). The player seeks there
+    /// once it is ready.
+    func loadSavedPosition(for video: Video, from store: VideoStateStore = .shared) async {
+        let position = await store.state(for: video.id)?.position ?? 0
+        // Another video may have been opened in the meantime.
+        guard !Task.isCancelled, currentVideo?.id == video.id else { return }
+        savedPositionToRestore = position > 5 ? position : nil
+        if position > 5 { playerLog.notice("Restoring position \(Int(position))s for \(video.id)") }
+    }
+
     // MARK: - Phase 2: Background enrichment
+
+    /// What Phase 2 needs besides the `PlayerInfo` of the stream that plays.
+    struct Phase2Input {
+        let videoId: String
+        var cached = CachedVideoData(
+            playerInfo: nil, trackingURLs: nil, nextInfo: nil, endCards: nil, sponsorSegments: nil,
+            deArrowBranding: nil, staleFields: [])
+        var trackingURLs: PlaybackTrackingURLs?
+        /// Fetches the account's tracking URLs; without them YouTube records no watch history.
+        var authTrackingTask: Task<PlaybackTrackingURLs?, Never>?
+        var sponsorCached = false
+    }
 
     /// Runs concurrently with playback after Phase 1 completes.
     /// Fetches data that is not needed to start AVPlayer: related videos, end cards,
@@ -1355,6 +1366,7 @@ extension PlaybackViewModel {
             // Stale cache hit: stale data was already returned by consume() — revalidate silently in background.
             // Full miss: live blocking fetch so relatedVideos is populated before the panel opens.
             let nextInfo: NextInfo?
+            let session = await VideoPreloadCache.shared.accountSession
             if let cachedNext = cached.nextInfo, !cached.staleFields.contains(.nextInfo) {
                 playerLog.notice("cache HIT: nextInfo chapters=\(cachedNext.chapters.count) (skipping network)")
                 nextInfo = cachedNext
@@ -1366,12 +1378,14 @@ extension PlaybackViewModel {
                 let videoId = video.id
                 Task(priority: .background) { [api = self.api] in
                     if let fresh = try? await api.fetchNextInfo(videoId: videoId) {
-                        await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId)
+                        await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId, session: session)
                     }
                 }
             } else {
                 nextInfo = try? await api.fetchNextInfo(videoId: video.id)
-                if let nextInfo { await VideoPreloadCache.shared.store(nextInfo: nextInfo, for: video.id) }
+                if let nextInfo {
+                    await VideoPreloadCache.shared.store(nextInfo: nextInfo, for: video.id, session: session)
+                }
             }
 
             guard !Task.isCancelled else { return }
