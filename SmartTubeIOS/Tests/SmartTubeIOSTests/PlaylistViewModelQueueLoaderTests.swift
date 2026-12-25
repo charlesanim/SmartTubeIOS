@@ -78,13 +78,14 @@ struct PlaylistViewModelQueueLoaderTests {
         let vm = PlaylistViewModel(api: api, queueLoader: MockQueueLoader(stubbedVideos: nil, expectedPlaylistId: ""))
         api.playlistVideosResult = VideoGroup(title: "", videos: [makeVideo(id: "ann")])
         vm.load(playlistId: "WL")
-        while vm.videos.isEmpty { await Task.yield() }
+        for _ in 0..<1_000 where vm.videos.isEmpty { await Task.yield() }
+        #expect(vm.videos.map(\.id) == ["ann"])
 
         vm.accountDidChange()
         #expect(vm.videos.isEmpty)
         api.playlistVideosResult = VideoGroup(title: "", videos: [makeVideo(id: "ben")])
         vm.load(playlistId: "WL")
-        while vm.videos.isEmpty { await Task.yield() }
+        for _ in 0..<1_000 where vm.videos.isEmpty { await Task.yield() }
         #expect(vm.videos.map(\.id) == ["ben"])
     }
 
