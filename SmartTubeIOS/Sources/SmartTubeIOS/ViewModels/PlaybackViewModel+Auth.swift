@@ -32,6 +32,8 @@ extension PlaybackViewModel {
             // evict account-bound cache data
             tracker.setTrackingURLs(nil)
             likeDislike.setLikeStatus(.none)
+            subscription.accountChanged()
+            watchPage?.isSubscribed = nil
             needsAccountState = true
             Task { await VideoPreloadCache.shared.evictAuthSensitiveData() }
         } else if hadToken {
@@ -62,6 +64,7 @@ extension PlaybackViewModel {
             let info = await VideoPreloadCache.shared.fetchNextInfo(videoId: videoId, using: api)
             guard !Task.isCancelled, let self, self.currentVideo?.id == videoId, let info else { return }
             self.likeDislike.setLikeStatus(info.likeStatus)
+            self.watchPage = info.watchPage
         }
     }
 

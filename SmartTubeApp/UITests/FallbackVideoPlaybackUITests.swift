@@ -60,7 +60,7 @@ final class FallbackVideoPlaybackUITests: XCTestCase {
         let playPauseButton = app.buttons["player.playPauseButton"].firstMatch
         for _ in 0..<6 {
             if playPauseButton.exists { break }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
         let enabledPred = NSPredicate(format: "enabled == true")
@@ -99,7 +99,7 @@ final class FallbackVideoPlaybackUITests: XCTestCase {
     private func showControls() {
         for _ in 0..<6 {
             if playPauseButton.exists { return }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
     }
@@ -125,7 +125,7 @@ final class FallbackVideoPlaybackUITests: XCTestCase {
 
         // Tap center up to 3 times to force the controls overlay visible,
         // then check if the play button can be detected.
-        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let center = app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint)
         for _ in 0..<3 {
             if playPauseButton.waitForExistence(timeout: 2) { break }
             center.tap()

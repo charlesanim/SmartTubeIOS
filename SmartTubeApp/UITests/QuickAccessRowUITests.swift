@@ -78,7 +78,7 @@ final class QuickAccessRowUITests: XCTestCase {
         let playPause = app.buttons["player.playPauseButton"].firstMatch
         for _ in 0..<5 {
             if playPause.exists { return }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.0)
         }
     }
@@ -86,6 +86,7 @@ final class QuickAccessRowUITests: XCTestCase {
     func testQuickAccessSpeedButtonVisibleInPlayer() throws {
         try openPlayerFromHome()
         showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         XCTAssertTrue(
             app.buttons["player.quickAccess.speed"].waitForExistence(timeout: 10),
             "Quick-access speed button should be visible below the progress bar")
@@ -94,6 +95,7 @@ final class QuickAccessRowUITests: XCTestCase {
     func testQuickAccessSpeedButtonOpensPicker() throws {
         try openPlayerFromHome()
         showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         let speedBtn = app.buttons["player.quickAccess.speed"]
         guard speedBtn.waitForExistence(timeout: 10) else {
             try captureAndSkip(
@@ -119,6 +121,7 @@ final class QuickAccessRowUITests: XCTestCase {
     func testQuickAccessRowHasAccessibilityIdentifier() throws {
         try openPlayerFromHome()
         showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         XCTAssertTrue(
             app.otherElements["player.quickAccessRow"].waitForExistence(timeout: 10),
             "Quick-access row should have accessibility identifier 'player.quickAccessRow'")
@@ -127,6 +130,7 @@ final class QuickAccessRowUITests: XCTestCase {
     func testQuickAccessSleepTimerButtonVisible() throws {
         try openPlayerFromHome()
         showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         XCTAssertTrue(
             app.buttons["player.quickAccess.sleepTimer"].waitForExistence(timeout: 10),
             "Quick-access sleep timer button should be visible")
@@ -142,6 +146,7 @@ final class QuickAccessRowUITests: XCTestCase {
     func testQualityButtonAlwaysVisibleInPlayer() throws {
         try openPlayerFromHome()
         showControls()
+        UITestHelpers.showQuickAccessControls(in: app)
         let qualityBtn = app.buttons["player.quickAccess.quality"]
         XCTAssertTrue(
             qualityBtn.waitForExistence(timeout: 15),

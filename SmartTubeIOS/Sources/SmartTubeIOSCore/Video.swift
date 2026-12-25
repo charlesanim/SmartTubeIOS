@@ -10,6 +10,8 @@ public struct Video: Identifiable, Hashable, Codable, Sendable {
     public var channelId: String?
     public var description: String?
     public var thumbnailURL: URL?
+    /// Only known for videos from the related list.
+    public var channelAvatarURL: URL?
     public var duration: TimeInterval?  // seconds
     public var viewCount: Int?
     public var publishedAt: Date?
@@ -51,7 +53,7 @@ public struct Video: Identifiable, Hashable, Codable, Sendable {
     public var isDownloaded: Bool { localFileURL != nil }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, channelTitle, channelId, description, thumbnailURL, duration
+        case id, title, channelTitle, channelId, description, thumbnailURL, channelAvatarURL, duration
         case viewCount, publishedAt, publishedTimeText, isLive, isUpcoming, isShort, hasPortraitThumbnail
         case watchProgress, playlistId, playlistIndex, setVideoId, badges
         case notInterestedToken, dontLikeToken, hideChannelToken

@@ -188,7 +188,11 @@ extension InnerTubeAPI {
             tubeLog.notice(
                 "fetchNextInfo (auth) → related=\(videos.count, privacy: .public) chapters=\(chapters.count, privacy: .public)"
             )
-            return NextInfo(relatedVideos: videos, likeStatus: status, chapters: chapters)
+            var page = parseWatchPageInfo(from: webData)
+            page.isSubscribed = parseIsSubscribed(from: tvData, channelId: page.channelId)
+            tubeLog.notice(
+                "fetchNextInfo (auth) → subscribed=\(String(describing: page.isSubscribed), privacy: .public)")
+            return NextInfo(relatedVideos: videos, likeStatus: status, chapters: chapters, watchPage: page)
         } else {
             let data = try await post(endpoint: "next", body: tvBody)
             let videos = parseRelatedVideos(from: data)
@@ -196,7 +200,8 @@ extension InnerTubeAPI {
             tubeLog.notice(
                 "fetchNextInfo (anon) → related=\(videos.count, privacy: .public) chapters=\(chapters.count, privacy: .public)"
             )
-            return NextInfo(relatedVideos: videos, likeStatus: .none, chapters: chapters)
+            return NextInfo(
+                relatedVideos: videos, likeStatus: .none, chapters: chapters, watchPage: parseWatchPageInfo(from: data))
         }
     }
 
@@ -268,7 +273,7 @@ extension InnerTubeAPI {
     }
 
     /// Parses related / suggested videos from a `/next` response.
-    /// Related videos appear as `compactVideoRenderer` in `secondaryResults`.
+    /// Related videos appear as `lockupViewModel`, or `compactVideoRenderer` in older responses.
     private func parseRelatedVideos(from json: [String: Any]) -> [Video] {
         var videos: [Video] = []
         var rendererKeysFound: Set<String> = []
@@ -281,6 +286,8 @@ extension InnerTubeAPI {
                     let v = parseVideoRenderer(r)
                 {
                     videos.append(v)
+                } else if let lockup = dict["lockupViewModel"] as? [String: Any] {
+                    if let video = parseRelatedLockup(lockup) { videos.append(video) }
                 } else {
                     for value in dict.values { walk(value, depth: depth + 1) }
                 }

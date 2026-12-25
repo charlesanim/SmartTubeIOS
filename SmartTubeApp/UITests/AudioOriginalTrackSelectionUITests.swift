@@ -152,7 +152,7 @@ final class AudioOriginalTrackSelectionUITests: XCTestCase {
     private func showControls() {
         for _ in 0..<5 {
             if app.buttons["player.playPauseButton"].exists { return }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
     }

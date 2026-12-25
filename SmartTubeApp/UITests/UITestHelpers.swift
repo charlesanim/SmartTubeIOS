@@ -10,6 +10,28 @@ import XCTest
 #if !os(tvOS)
 enum UITestHelpers {
 
+    // MARK: - Player
+
+    /// A point on the video in every layout: it fills the screen on iPad and in landscape, and
+    /// lies at the top of the portrait page on iPhone. It misses the buttons in the video's middle.
+    static let playerTapPoint = CGVector(dx: 0.5, dy: 0.25)
+
+    /// Brings the quick-access controls on screen. On iPhone in portrait they are in a sheet
+    /// behind the gear; elsewhere they are among the player's controls.
+    static func showQuickAccessControls(in app: XCUIApplication) {
+        let row = app.descendants(matching: .any)["player.quickAccessRow"].firstMatch
+        let gear = app.buttons["watchPage.settingsButton"].firstMatch
+        for _ in 0..<5 {
+            if row.exists { return }
+            if gear.exists, gear.isHittable {
+                gear.tap()
+                if row.waitForExistence(timeout: 2) { return }
+            }
+            app.coordinate(withNormalizedOffset: playerTapPoint).tap()
+            Thread.sleep(forTimeInterval: 1)
+        }
+    }
+
     // MARK: - Tab navigation
 
     /// Taps the named tab, supporting both the bottom tab bar (iPhone) and the

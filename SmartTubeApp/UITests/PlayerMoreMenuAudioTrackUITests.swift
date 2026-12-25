@@ -185,7 +185,7 @@ final class PlayerMoreMenuAudioTrackUITests: XCTestCase {
     /// Taps the screen every ~3 s to keep the controls overlay visible.
     @discardableResult
     private func waitForPlaybackReady(timeout: TimeInterval) -> Bool {
-        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let center = app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint)
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             center.tap()
@@ -202,7 +202,7 @@ final class PlayerMoreMenuAudioTrackUITests: XCTestCase {
         let moreButton = app.buttons["player.moreButton"].firstMatch
         for _ in 0..<8 {
             if moreButton.exists && moreButton.isHittable { break }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
         guard moreButton.exists, moreButton.isHittable else { return }

@@ -18,6 +18,44 @@ enum AccessibilityID {
         static let playOnTVRow = "player.moreMenu.playOnTVRow"
     }
 
+    /// The portrait page: controls on the video, details and related videos below it. Controls
+    /// that the full-screen player has too keep the identifier they have there.
+    enum WatchPage {
+        static let backButton = "player.backButton"
+        static let playPauseButton = "player.playPauseButton"
+        static let previousButton = "player.prevBtn"
+        static let nextButton = "player.nextBtn"
+        static let currentTime = "player.currentTimeLabel"
+        static let duration = "player.durationLabel"
+        static let fullScreenButton = "player.landscapeLockButton"
+        static let progressBar = "player.progressBar"
+        static let channelButton = "player.channelName"
+        static let moreButton = "player.moreButton"
+        static let previousChapterButton = "player.prevChapterBtn"
+        static let nextChapterButton = "player.nextChapterBtn"
+        static let quickAccessRow = "player.quickAccessRow"
+        static let speedRow = "player.quickAccess.speed"
+        static let qualityRow = "player.quickAccess.quality"
+        static let audioTrackRow = "player.quickAccess.audioTrack"
+        static let sleepTimerRow = "player.quickAccess.sleepTimer"
+        static let audioOnlyRow = "player.audioOnlyButton"
+        static let pipRow = "player.pipButton"
+        static let autoplayButton = "watchPage.autoplayButton"
+        static let playOnTVButton = "watchPage.playOnTVButton"
+        static let captionsButton = "watchPage.captionsButton"
+        static let settingsButton = "watchPage.settingsButton"
+        static let title = "watchPage.title"
+        static let detailsButton = "watchPage.detailsButton"
+        static let subscribeButton = "watchPage.subscribeButton"
+        static let likeButton = "watchPage.likeButton"
+        static let dislikeButton = "watchPage.dislikeButton"
+        static let shareButton = "watchPage.shareButton"
+        static let commentsCard = "watchPage.commentsCard"
+        static let chaptersCard = "watchPage.chaptersCard"
+        static let liveChatCard = "watchPage.liveChatCard"
+        static let relatedCard = "watchPage.relatedCard"
+    }
+
     enum TOSPlayer {
         static let liveChatRow = "tosPlayer.moreMenu.liveChatRow"
         static let playOnTVRow = "tosPlayer.moreMenu.playOnTVRow"

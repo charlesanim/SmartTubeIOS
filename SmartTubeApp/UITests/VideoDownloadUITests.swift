@@ -123,7 +123,7 @@ final class VideoDownloadUITests: XCTestCase {
         let playPause = app.buttons["player.playPauseButton"].firstMatch
         for _ in 0..<5 {
             if playPause.exists { return }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
     }
@@ -164,7 +164,7 @@ final class VideoDownloadUITests: XCTestCase {
         let deadline = Date(timeIntervalSinceNow: timeout)
         while Date() < deadline {
             if savedAlert.exists { return savedAlert }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.0)
         }
         return savedAlert.exists ? savedAlert : nil

@@ -118,7 +118,7 @@ final class ChannelViewUITests: XCTestCase {
         // Tap the video area to call vm.toggleControls() → controlsVisible = true.
         // Use the left-center region away from interactive buttons.
         // Brief sleep accounts for UIKit gesture recognizer delay (tap.require(toFail: pan)).
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: UITestHelpers.playerTapPoint.dy)).tap()
         Thread.sleep(forTimeInterval: 1.0)
 
         // Use a type-agnostic predicate — .buttonStyle(.plain) may affect the element

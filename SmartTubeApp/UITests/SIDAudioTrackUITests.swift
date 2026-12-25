@@ -130,7 +130,7 @@ final class SIDAudioTrackUITests: XCTestCase {
         //
         // The fix: tap the screen every ~3 s to keep controls visible, then immediately
         // re-query the button. Once isLoading = false the freshly-shown button is enabled.
-        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let center = app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint)
         let deadline = Date().addingTimeInterval(40)
         var playbackReady = false
         while Date() < deadline {
@@ -176,7 +176,7 @@ final class SIDAudioTrackUITests: XCTestCase {
         // Tap the player surface until moreButton is hittable (controls overlay visible).
         for _ in 0..<8 {
             if moreButton.exists && moreButton.isHittable { break }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
         guard moreButton.exists, moreButton.isHittable else { return nil }
@@ -372,13 +372,14 @@ final class SIDAudioTrackUITests: XCTestCase {
         let moreButton = app.buttons["player.moreButton"].firstMatch
         for _ in 0..<8 {
             if moreButton.exists && moreButton.isHittable { break }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
         guard moreButton.exists, moreButton.isHittable else {
             throw XCTSkip("Controls overlay did not appear — cannot verify audio pill for \(Self.videoID)")
         }
 
+        UITestHelpers.showQuickAccessControls(in: app)
         let pill = app.buttons["player.quickAccess.audioTrack"].firstMatch
         captureState("pill-check", in: app)
 

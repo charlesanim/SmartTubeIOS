@@ -25,6 +25,37 @@ public struct NextInfo: Sendable, Codable {
     public let relatedVideos: [Video]
     public let likeStatus: LikeStatus
     public let chapters: [Chapter]
+    /// Nil in entries cached before the watch page existed.
+    public var watchPage: WatchPageInfo?
+}
+
+// MARK: - WatchPageInfo
+
+/// What the page under the video shows about the video and its channel.
+public struct WatchPageInfo: Sendable, Codable, Equatable {
+    public var channelId: String?
+    /// For example "@BlenderOfficial".
+    public var channelHandle: String?
+    public var channelAvatarURL: URL?
+    /// Nil when signed out, or when YouTube did not say.
+    public var isSubscribed: Bool?
+    /// As YouTube writes them, for example "23M views", "12 years ago" and "5.2K".
+    public var viewsText: String?
+    public var ageText: String?
+    public var commentCountText: String?
+
+    public init(
+        channelId: String? = nil, channelHandle: String? = nil, channelAvatarURL: URL? = nil,
+        isSubscribed: Bool? = nil, viewsText: String? = nil, ageText: String? = nil, commentCountText: String? = nil
+    ) {
+        self.channelId = channelId
+        self.channelHandle = channelHandle
+        self.channelAvatarURL = channelAvatarURL
+        self.isSubscribed = isSubscribed
+        self.viewsText = viewsText
+        self.ageText = ageText
+        self.commentCountText = commentCountText
+    }
 }
 
 // MARK: - Comment

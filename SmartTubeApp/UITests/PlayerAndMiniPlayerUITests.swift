@@ -118,7 +118,7 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
     /// Taps the player center to reveal controls, then taps back to minimize.
     private func minimizePlayer() {
         if !backButton.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.0)
         }
         backButton.tap()
@@ -128,7 +128,7 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
     private func showControls() {
         for _ in 0..<5 {
             if playPauseButton.exists { return }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
     }
@@ -262,7 +262,7 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
     func testBackButtonDismissesFullScreenOnSingleTap() throws {
         try XCTSkipIf(Self.skipAllTests, Self.skipReason)
         try openPlayerFromHome()
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
         XCTAssertTrue(
             backButton.waitForExistence(timeout: 5),
             "player.backButton must exist after opening the player")
@@ -331,7 +331,7 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
     func testMiniPlayerCloseDoesNotRestoreFullScreen() throws {
         try XCTSkipIf(Self.skipAllTests, Self.skipReason)
         try openPlayerFromHome()
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
         XCTAssertTrue(backButton.waitForExistence(timeout: 5))
         backButton.tap()
         XCTAssertTrue(
@@ -467,7 +467,7 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
 
         // Controls auto-hide after a few seconds. Poll with repeated taps until
         // nextButton is both visible and hittable (up to 20 s total).
-        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let center = app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint)
         var foundNext = false
         let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {

@@ -120,7 +120,7 @@ final class SIDPlaybackStallingUITests: XCTestCase {
         // ── Step 2: Poll until readyToPlay (WKWebView HLS extraction can take ~20 s). ──
         // Tap the screen periodically so controls stay visible; once isLoading=false
         // the freshly-shown play/pause button will be enabled.
-        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let center = app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint)
         let readyDeadline = Date().addingTimeInterval(50)
         var readyToPlay = false
         while Date() < readyDeadline {

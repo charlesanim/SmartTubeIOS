@@ -129,7 +129,7 @@ final class VideoPlaybackBenchmarkUITests: XCTestCase {
                 var nextReady = false
                 let btnDeadline = Date().addingTimeInterval(90)
                 while Date() < btnDeadline {
-                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                    app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
                     Thread.sleep(forTimeInterval: 1.0)
                     if nextButton.waitForExistence(timeout: 2), nextButton.isEnabled {
                         nextReady = true
@@ -155,7 +155,7 @@ final class VideoPlaybackBenchmarkUITests: XCTestCase {
 
                     // Keep controls alive every ~3 s.
                     if Date().timeIntervalSince(lastTapTime) >= 3 {
-                        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                        app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
                         lastTapTime = Date()
                     }
 

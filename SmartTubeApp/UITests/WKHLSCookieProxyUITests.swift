@@ -159,7 +159,7 @@ final class WKHLSCookieProxyUITests: XCTestCase {
         let moreBtn = app.buttons["player.moreButton"].firstMatch
         for _ in 0..<6 {
             if moreBtn.waitForExistence(timeout: 1) && moreBtn.isHittable { return }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
             Thread.sleep(forTimeInterval: 1.0)
         }
     }

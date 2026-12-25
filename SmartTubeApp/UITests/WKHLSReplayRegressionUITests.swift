@@ -219,7 +219,7 @@ final class WKHLSReplayRegressionUITests: XCTestCase {
             var backButton = app.buttons["player.backButton"].firstMatch
             if !backButton.waitForExistence(timeout: 3) {
                 // Controls may be hidden — tap to reveal.
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                app.coordinate(withNormalizedOffset: UITestHelpers.playerTapPoint).tap()
                 Thread.sleep(forTimeInterval: 0.5)
                 backButton = app.buttons["player.backButton"].firstMatch
             }
