@@ -32,10 +32,23 @@ struct LiveChatOverlayView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
-                .accessibilityIdentifier("liveChat.closeButton")
+                .accessibilityIdentifier(AccessibilityID.LiveChat.closeButton)
             }
             .padding(.leading, 16)
             Divider()
+            if let pinned = chat.pinned {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: AppSymbol.pin)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Pinned")
+                    LiveChatRowView(message: pinned)
+                        .lineLimit(3)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                Divider()
+            }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -45,7 +58,7 @@ struct LiveChatOverlayView: View {
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("liveChat.overlay")
+        .accessibilityIdentifier(AccessibilityID.LiveChat.overlay)
         .task(id: followedVideoId) {
             if let followedVideoId { await chat.run(videoId: followedVideoId) }
         }
