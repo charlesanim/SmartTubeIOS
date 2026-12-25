@@ -388,7 +388,10 @@ public actor VideoPreloadCache {
 
     // MARK: - Public: store (write after live fetch)
 
-    public func store(playerInfo: PlayerInfo, for videoId: String) {
+    /// `session` is the `accountSession` in which the request was made: a player response
+    /// carries tracking URLs, which are bound to the account.
+    public func store(playerInfo: PlayerInfo, for videoId: String, session: Int? = nil) {
+        guard session == nil || session == accountSession else { return }
         cacheLog.notice(
             "[store] playerInfo \(videoId, privacy: .public) formats=\(playerInfo.formats.count, privacy: .public) hls=\(playerInfo.hlsURL != nil, privacy: .public) adaptive=\(playerInfo.bestAdaptiveVideoURL != nil, privacy: .public)"
         )
@@ -397,8 +400,8 @@ public actor VideoPreloadCache {
     }
 
     /// `session` is the `accountSession` in which the request was made.
-    public func store(trackingURLs: PlaybackTrackingURLs?, for videoId: String, session: Int? = nil) {
-        guard session == nil || session == accountSession else { return }
+    public func store(trackingURLs: PlaybackTrackingURLs?, for videoId: String, session: Int) {
+        guard session == accountSession else { return }
         cacheLog.debug(
             "[store] trackingURLs \(videoId, privacy: .public) present=\(trackingURLs != nil, privacy: .public)")
         trackingCache[videoId] = CacheEntry(value: trackingURLs, storedAt: .init(), ttl: Self.trackingTTL)
@@ -414,6 +417,19 @@ public actor VideoPreloadCache {
         nextInfoCache[videoId] = CacheEntry(value: nextInfo, storedAt: .init(), ttl: Self.nextInfoTTL)
         disk.store(nextInfo, videoId: videoId, dataType: "nextInfo")
         touch(videoId)
+    }
+
+    /// Fetches `videoId`'s next info and caches it. An answer for an account that is no longer
+    /// active is dropped and requested once more.
+    public func fetchNextInfo(videoId: String, using api: InnerTubeAPI) async -> NextInfo? {
+        for _ in 0..<2 {
+            let session = accountSession
+            guard let fresh = try? await api.fetchNextInfo(videoId: videoId) else { return nil }
+            guard session == accountSession else { continue }
+            store(nextInfo: fresh, for: videoId)
+            return fresh
+        }
+        return nil
     }
 
     public func store(endCards: [EndCard], for videoId: String) {
@@ -502,16 +518,23 @@ public actor VideoPreloadCache {
     public func endAccountSession() async {
         accountSession += 1
         evictAuthSensitiveData()
+        // Queued requests carry the old token, and running ones fetch the old account's data.
+        prefetchQueue.removeAll()
+        prefetchTasks.values.forEach { $0.cancel() }
+        prefetchTasks.removeAll()
+        inFlightPlayerFetches.removeAll()
         await api.setAuthToken(nil)
         await api.setSAPISID(nil)
     }
 
-    /// Call on sign-out: tracking URLs and like-status in nextInfo are account-bound.
+    /// Call on sign-out: tracking URLs, also those in player responses, and like-status in
+    /// nextInfo are account-bound.
     public func evictAuthSensitiveData() {
         cacheLog.notice(
             "[evict] auth sign-out — clearing trackingCache (\(self.trackingCache.count, privacy: .public) entries) + nextInfoCache (\(self.nextInfoCache.count, privacy: .public) entries)"
         )
         trackingCache.removeAll()
+        playerInfoCache.removeAll()
         nextInfoCache.removeAll()
         // BUG-013 fix: also purge disk so nextInfo (likeStatus) cannot be read back after sign-out.
         disk.removeAll()
@@ -595,7 +618,7 @@ public actor VideoPreloadCache {
 
         let elapsed = String(format: "%.2fs", Date().timeIntervalSince(startedAt))
 
-        if let player { store(playerInfo: player, for: videoId) }
+        if let player { store(playerInfo: player, for: videoId, session: session) }
         let tracking: PlaybackTrackingURLs? = player?.trackingURLs
         store(trackingURLs: tracking, for: videoId, session: session)
         if let next { store(nextInfo: next, for: videoId, session: session) }

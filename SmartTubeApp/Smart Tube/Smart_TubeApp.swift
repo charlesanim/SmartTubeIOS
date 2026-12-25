@@ -60,11 +60,15 @@ struct SmartTubeTVApp: App {
                 .onChange(of: authService.accessToken, initial: true) { _, newToken in
                     Task {
                         await api.setAuthToken(newToken)
+                        await VideoPreloadCache.shared.setAuthToken(newToken)
                         await browseViewModel.updateAuthToken(newToken)
                     }
                 }
                 .onChange(of: authService.sapisid, initial: true) { _, newSapisid in
-                    Task { await api.setSAPISID(newSapisid) }
+                    Task {
+                        await api.setSAPISID(newSapisid)
+                        await VideoPreloadCache.shared.setSAPISID(newSapisid)
+                    }
                 }
                 .onChange(of: settingsStore.settings.enabledSections) { _, newSections in
                     browseViewModel.configureSections(newSections)

@@ -22,7 +22,10 @@ extension PlaybackViewModel {
         // can make authenticated calls (e.g. fetchAuthenticatedTrackingURLs).
         Task { await VideoPreloadCache.shared.setAuthToken(token) }
         if wasAuthenticated, token == nil {
-            // Signed out: evict account-bound cache data
+            // Signed out, or switching accounts: stop reporting to the old account, and
+            // evict account-bound cache data
+            tracker.setTrackingURLs(nil)
+            likeDislike.setLikeStatus(.none)
             Task { await VideoPreloadCache.shared.evictAuthSensitiveData() }
         } else if wasAuthenticated, token != nil {
             // Token refreshed: tracking URLs bound to the old token are stale.

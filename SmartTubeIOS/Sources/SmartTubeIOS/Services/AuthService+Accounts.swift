@@ -17,12 +17,23 @@ extension AuthService {
         guard activateParkedAccount(id: id) else { return }
         startWebSessionCleanup()
         // The access token is nil until this finishes, and feeds reload when the new one arrives.
-        Task {
-            do { try await fetchUserInfo() } catch {
-                authLog.error("switchAccount() failed: \(String(describing: error))")
-            }
+        Task { await setUpActiveAccount() }
+    }
+
+    /// Fetches the active account's token, profile and web cookies.
+    func setUpActiveAccount() async {
+        let account = refreshToken
+        do { try await fetchUserInfo() } catch {
+            authLog.error("setUpActiveAccount() failed: \(String(describing: error))")
+        }
+        // The user may have switched again.
+        guard let account, refreshToken == account else { return }
+        if accessToken == nil {
             // Offline, for example. Keeps trying, or the feeds would stay signed out.
-            if accessToken == nil { scheduleProactiveRefresh() }
+            // `refreshAccessToken` comes back here once it succeeds.
+            needsAccountSetup = true
+            scheduleProactiveRefresh()
+        } else {
             await fetchYouTubeWebCookies()
         }
     }
@@ -65,7 +76,6 @@ extension AuthService {
                 if let gaiaId { parkedAccounts.removeAll { $0.gaiaId == gaiaId } }
                 parkedAccounts.append(current)
             }
-            WatchLaterMembershipStore.shared.reset()
         }
         if let newId { parkedAccounts.removeAll { $0.gaiaId == newId } }
 
@@ -73,6 +83,8 @@ extension AuthService {
         if !isSameAccount { endAccountSession() }
         gaiaId = newId
         refreshToken = known?.refreshToken
+        accountName = known?.name
+        accountAvatarURL = known?.avatarURL
         restorePageId(known?.pageId)
     }
 
@@ -97,28 +109,35 @@ extension AuthService {
         ActiveChannel.shared.set(pageId: pageId)
     }
 
-    /// Saves the new active account and the parked ones. An account that moves between the two
-    /// is saved in its new place before it leaves the old one, so quitting midway loses none.
-    /// `removeActiveFromParked` clears up a leftover copy on the next launch.
+    /// Saves the new active account and the parked ones. While the active account is replaced,
+    /// every account is also saved as a parked one, so quitting midway loses none.
+    /// `reconcileParkedAccounts` clears up a leftover copy on the next launch.
     func commitAccount() {
-        let parked = parkedAccounts
-        let (access, refresh, expiry) = (accessToken, refreshToken, tokenExpiry)
-        let (name, avatar, page, gaia) = (accountName, accountAvatarURL, activePageId, gaiaId)
+        guard let active = activeAsParked() else { return }
+        let (parked, access, expiry) = (parkedAccounts, accessToken, tokenExpiry)
         persist { tokens, store in
-            let leaving = store.load().filter { old in !parked.contains { $0.id == old.id } }
-            store.save(parked + leaving)
-            await tokens.setToken(
-                access: access, refresh: refresh, expiry: expiry, accountName: name, avatarURL: avatar)
-            await tokens.setSAPISID(nil)
-            await tokens.setPageId(page)
-            await tokens.setGaiaId(gaia)
+            store.save(parked + [active])
+            await tokens.setAccount(active, access: access, expiry: expiry)
             store.save(parked)
         }
     }
 
-    func removeActiveFromParked() {
+    /// Finishes a `commitAccount` that the app quit in the middle of: drops the parked copy of
+    /// the active account and takes over the details that weren't saved yet.
+    func reconcileParkedAccounts() {
         guard let refreshToken else { return }
-        parkedAccounts.removeAll { $0.refreshToken == refreshToken || ($0.gaiaId != nil && $0.gaiaId == gaiaId) }
+        let copies = parkedAccounts.filter {
+            $0.refreshToken == refreshToken || ($0.gaiaId != nil && $0.gaiaId == gaiaId)
+        }
+        guard !copies.isEmpty else { return }
+        parkedAccounts.removeAll { copies.contains($0) }
+        if let copy = copies.first(where: { $0.refreshToken == refreshToken }) {
+            gaiaId = gaiaId ?? copy.gaiaId
+            accountName = accountName ?? copy.name
+            accountAvatarURL = accountAvatarURL ?? copy.avatarURL
+            if activePageId == nil { restorePageId(copy.pageId) }
+        }
+        commitAccount()
     }
 
     /// Runs Keychain writes one after another, so an older one can't overwrite a newer one.
@@ -133,6 +152,7 @@ extension AuthService {
     /// Drops what the app remembers for the account that is no longer active.
     func endAccountSession() {
         accountSession += 1
+        WatchLaterMembershipStore.shared.reset()
         Self.deleteGoogleSessionCookies()
         Task { await VideoPreloadCache.shared.endAccountSession() }
     }

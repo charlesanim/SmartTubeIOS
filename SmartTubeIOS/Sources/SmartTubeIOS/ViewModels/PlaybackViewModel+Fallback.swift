@@ -455,7 +455,8 @@ extension PlaybackViewModel {
                     case .result(let r):
                         // Side-effects that need the concrete label/info
                         if r.label.hasPrefix("iOS[") {
-                            await VideoPreloadCache.shared.store(playerInfo: r.info, for: video.id)
+                            await VideoPreloadCache.shared.store(
+                                playerInfo: r.info, for: video.id, session: phase2Input?.accountSession)
                         }
                         if r.label.hasPrefix("Android[") && !r.label.contains("VR") {
                             androidInfoForMuxed = r.info
@@ -1712,9 +1713,7 @@ extension PlaybackViewModel {
         phase2Task?.cancel()
         let input = phase2Input.flatMap { $0.videoId == video.id ? $0 : nil } ?? Phase2Input(videoId: video.id)
         phase2Task = Task(priority: .utility) { [weak self] in
-            await self?.loadAsyncPhase2(
-                video: video, cached: input.cached, info: info, cachedTrackingURLs: input.trackingURLs,
-                authTrackingTask: input.authTrackingTask, sponsorCached: input.sponsorCached)
+            await self?.loadAsyncPhase2(video: video, info: info, input: input)
         }
         // Background pre-warming runs alongside phase2:
         //  • muxed fallback → fetch AndroidVR playerInfo so quality-tap skips 403 recovery

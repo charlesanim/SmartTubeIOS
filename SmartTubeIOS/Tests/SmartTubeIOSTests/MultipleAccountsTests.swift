@@ -120,6 +120,7 @@ struct MultipleAccountsTests {
         auth.beginAccount(gaiaId: "1")
         #expect(auth.activePageId == "brand")
         #expect(auth.refreshToken == "refresh-Ann")
+        #expect(auth.accountName == "Ann")
 
         signIn(auth, gaiaId: "2", name: "Ben")
         auth.beginAccount(gaiaId: "1")
@@ -159,7 +160,60 @@ struct MultipleAccountsTests {
         // Midway, an account can be saved both as the active one and as a parked one.
         let copy = ParkedAccount(gaiaId: "1", name: "Ann", avatarURL: nil, pageId: nil, refreshToken: "refresh-Ann")
         store.save(store.load() + [copy])
-        #expect(makeAuth().parkedAccounts.map(\.name) == ["Ben"])
+        let relaunched = makeAuth()
+        relaunched.clearSession()  // Before its refresh and cookie tasks get to run.
+        #expect(relaunched.parkedAccounts.map(\.name) == ["Ben"])
+        await relaunched.lastWrite?.value
+        #expect(store.load().map(\.name) == ["Ben"])
+    }
+
+    @Test("Quitting while the active account is being replaced loses neither account")
+    func interruptedSwitch() async {
+        let ann = ParkedAccount(gaiaId: "1", name: "Ann", avatarURL: nil, pageId: "brand", refreshToken: "refresh-Ann")
+        let ben = ParkedAccount(gaiaId: "2", name: "Ben", avatarURL: nil, pageId: nil, refreshToken: "refresh-Ben")
+        let store = ParkedAccountStore(keychainService: service)
+        store.save([ann, ben])
+        // The old account's values are gone, and only the new one's first value is saved.
+        TokenManager.kcSet(service: service, key: "st_refresh_token", value: "refresh-Ann")
+
+        let auth = makeAuth()
+        defer { cleanUp(auth) }
+        #expect(auth.accountName == "Ann")
+        #expect(auth.gaiaId == "1")
+        #expect(auth.activePageId == "brand")
+        #expect(auth.parkedAccounts == [ben])
+        auth.clearSession()  // Before its refresh and cookie tasks get to run.
+        await auth.lastWrite?.value
+        #expect(TokenManager(keychainService: service).initialSnapshot.gaiaId == "1")
+        #expect(store.load() == [ben])
+    }
+
+    @Test("Replacing the active account leaves nothing of the old one behind")
+    func replacingAccount() async {
+        let tokens = TokenManager(keychainService: service)
+        await tokens.setAccount(
+            ParkedAccount(
+                gaiaId: "1", name: "Ann", avatarURL: URL(string: "https://a/b"), pageId: "brand", refreshToken: "r"),
+            access: "a", expiry: Date())
+        await tokens.setSAPISID("cookie")
+        await tokens.setAccount(
+            ParkedAccount(gaiaId: nil, name: nil, avatarURL: nil, pageId: nil, refreshToken: "r2"),
+            access: nil, expiry: nil)
+        let saved = TokenManager(keychainService: service).initialSnapshot
+        #expect(saved.refreshToken == "r2")
+        #expect(saved.accessToken == nil && saved.tokenExpiry == nil && saved.sapisid == nil)
+        #expect(saved.accountName == nil && saved.accountAvatarURL == nil)
+        #expect(saved.pageId == nil && saved.gaiaId == nil)
+    }
+
+    @Test("Signing out forgets the account's Watch Later marks")
+    func signOutResetsWatchLater() {
+        let auth = makeAuth()
+        defer { cleanUp(auth) }
+        signIn(auth, gaiaId: "1", name: "Ann")
+        let account = WatchLaterMembershipStore.shared.account
+        auth.signOut()
+        #expect(WatchLaterMembershipStore.shared.account > account)
     }
 
     @Test("Recognizes session cookies, but leaves consent cookies alone")
@@ -195,4 +249,101 @@ struct MultipleAccountsTests {
         #expect(AuthService.gaiaId(fromIDToken: "h.eyJpc3MiOiJ4Iiwic3ViIjoiMTIzNDU2Nzg5MCJ9.s") == "1234567890")
         #expect(AuthService.gaiaId(fromIDToken: "not a token") == nil)
     }
+}
+
+@MainActor
+@Suite("Account switch — feeds and cache", .serialized)
+struct AccountSwitchDataTests {
+
+    private func feed(_ id: String, token: String? = nil) -> VideoGroup {
+        VideoGroup(
+            title: id, videos: [Video(id: id, title: id, channelTitle: "C")], nextPageToken: token)
+    }
+
+    @Test("The previous account's feed disappears before the next account's token arrives")
+    func homeFeedClears() async {
+        let api = MockInnerTubeAPI()
+        api.homeRowsResult = [feed("ann")]
+        let home = HomeViewModel(api: api)
+        defer { home.cancel() }
+        await home.updateAuthToken("ann", account: 1)
+        for _ in 0..<1_000 where home.isRefreshing { await Task.yield() }
+        #expect(home.mergedVideos.map(\.id) == ["ann"])
+
+        await home.updateAuthToken(nil, account: 2)
+        #expect(home.mergedVideos.isEmpty)
+        #expect(home.isLoadingAny)
+
+        api.homeRowsResult = [feed("ben")]
+        await home.updateAuthToken("ben", account: 2)
+        for _ in 0..<1_000 where home.isRefreshing { await Task.yield() }
+        #expect(home.mergedVideos.map(\.id) == ["ben"])
+    }
+
+    @Test("A page requested for the previous account isn't added to the next one's feed")
+    func stalePageIsDropped() async {
+        let api = MockInnerTubeAPI()
+        api.homeRowsResult = [feed("ann", token: "page-2")]
+        let home = HomeViewModel(api: api)
+        defer { home.cancel() }
+        await home.updateAuthToken("ann", account: 1)
+        for _ in 0..<1_000 where home.isRefreshing { await Task.yield() }
+        #expect(home.mergedVideos.map(\.id) == ["ann"])
+
+        api.homeRowsResult = [feed("late")]
+        home.loadMore(sectionId: BrowseSection.SectionType.home.rawValue)
+        await home.updateAuthToken(nil, account: 2)
+        for _ in 0..<1_000 { await Task.yield() }
+        #expect(api.calls.contains { $0.method == "fetchHomeRows" && $0.args == ["page-2"] })
+        #expect(home.mergedVideos.isEmpty)
+    }
+
+    @Test("The cache drops what belongs to the previous account, also when it arrives late")
+    func cacheDropsAccountData() async {
+        let cache = VideoPreloadCache.shared
+        let id = "account-switch-\(UUID().uuidString)"
+        let urls = PlaybackTrackingURLs(
+            playbackURL: URL(string: "https://example.com/p")!, watchtimeURL: URL(string: "https://example.com/w")!)
+        let info = PlayerInfo(
+            video: Video(id: id, title: "T", channelTitle: "C"), formats: [], hlsURL: nil, dashURL: nil,
+            captionTracks: [], trackingURLs: urls, endCards: [])
+        let old = await cache.accountSession
+        await cache.store(playerInfo: info, for: id, session: old)
+        await cache.store(trackingURLs: urls, for: id, session: old)
+        #expect(await cache.consume(videoId: id).playerInfo != nil)
+
+        await cache.endAccountSession()
+        #expect(await cache.consume(videoId: id).playerInfo == nil)
+        await cache.store(playerInfo: info, for: id, session: old)
+        await cache.store(trackingURLs: urls, for: id, session: old)
+        let cached = await cache.consume(videoId: id)
+        #expect(cached.playerInfo == nil)
+        #expect(cached.trackingURLs == nil)
+    }
+
+    private let trackingURLs = PlaybackTrackingURLs(
+        playbackURL: URL(string: "https://www.youtube.com/api/stats/playback?ei=e&vm=v&of=o")!,
+        watchtimeURL: URL(string: "https://www.youtube.com/api/stats/watchtime?ei=e&vm=v&of=o")!)
+
+    @Test("An open player stops reporting to the account that was signed out or switched away from")
+    func playerStopsReporting() {
+        let player = PlaybackViewModel(api: InnerTubeAPI())
+        player.updateAuthToken("ann")
+        player.tracker.setTrackingURLs(trackingURLs)
+        #expect(player.tracker.hasTrackingSession)
+        player.updateAuthToken(nil)
+        #expect(!player.tracker.hasTrackingSession)
+    }
+
+    #if !os(tvOS)
+    @Test("So does the embedded player")
+    func embeddedPlayerStopsReporting() {
+        let player = TOSPlayerViewModel(videoId: "v", api: InnerTubeAPI())
+        player.tracker.setTrackingURLs(trackingURLs)
+        player.lastTrackingResolveFailureAt = Date()
+        player.updateAuthToken(nil)
+        #expect(!player.tracker.hasTrackingSession)
+        #expect(player.lastTrackingResolveFailureAt == nil)
+    }
+    #endif
 }

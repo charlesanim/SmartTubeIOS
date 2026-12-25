@@ -102,6 +102,8 @@ struct PlaylistPickerSheet: View {
         Task {
             do {
                 try await api.addToPlaylist(playlistId: playlist.id, videoId: video.id)
+                // Another account became active: what follows would act on its playlists.
+                guard watchLater.account == account else { return dismiss() }
                 if playlist.id == "WL" { watchLater.markSaved(video, setVideoId: nil, account: account) }
                 if mode == .move, let sourcePlaylistId, let setVideoId = video.setVideoId {
                     try await api.removeFromPlaylist(playlistId: sourcePlaylistId, setVideoId: setVideoId)

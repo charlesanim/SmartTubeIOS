@@ -46,8 +46,10 @@ extension TOSPlayerViewModel {
         let videoId = videoId
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.trackingSessionTask = nil }
             let urls = await self.api.fetchHistoryTrackingURLs(videoId: videoId)
+            // Cancelled when the account or its token changes; a new task may be running by now.
+            guard !Task.isCancelled else { return }
+            self.trackingSessionTask = nil
             self.tracker.setTrackingURLs(urls)
             self.lastTrackingResolveFailureAt = self.tracker.hasTrackingSession ? nil : Date()
         }
