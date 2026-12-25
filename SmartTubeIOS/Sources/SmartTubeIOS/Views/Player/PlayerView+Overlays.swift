@@ -77,6 +77,13 @@ extension PlayerView {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .animation(.easeOut(duration: 0.2), value: showCommentsSheet)
         }
+        #if !os(tvOS)
+        if showLiveChat {
+            liveChatOverlay
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .animation(.easeOut(duration: 0.2), value: showLiveChat)
+        }
+        #endif
     }
 
     // MARK: - More menu overlay
@@ -194,6 +201,9 @@ extension PlayerView {
             moreMenuAudioTrackRow
             moreMenuDescriptionRow
             moreMenuCommentsRow
+            #if !os(tvOS)
+            moreMenuLiveChatRow
+            #endif
             moreMenuStatsForNerdsRow
             moreMenuCancelRow
         }

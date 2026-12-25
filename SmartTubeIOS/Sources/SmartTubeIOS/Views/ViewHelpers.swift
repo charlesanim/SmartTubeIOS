@@ -142,10 +142,12 @@ enum AppSymbol {
     static let nextChapter = "forward.end.alt.fill"
     static let thumbsUp = "hand.thumbsup"
     static let thumbsDown = "hand.thumbsdown"
+    static let liveChat = "message"
 
     // MARK: - Actions
     static let checkmark = "checkmark"
     static let xmark = "xmark"
+    static let pin = "pin.fill"
     static let xmarkCircle = "xmark.circle.fill"
     static let share = "square.and.arrow.up"
     static let copyDoc = "doc.on.doc"

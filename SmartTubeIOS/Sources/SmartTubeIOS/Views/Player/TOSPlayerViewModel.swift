@@ -127,6 +127,7 @@ final class TOSPlayerViewModel: NSObject {
 
     let comments: CommentsController
     let voteCounts: VoteCountsController
+    let liveChat: LiveChatController
 
     // MARK: - Navigation (swipe left/right)
     //
@@ -299,6 +300,10 @@ final class TOSPlayerViewModel: NSObject {
         )
         self.voteCounts = VoteCountsController(
             logError: { msg in tosLog.error("[voteCounts] \(msg)") }
+        )
+        self.liveChat = LiveChatController(
+            api: api,
+            logError: { msg in tosLog.error("[liveChat] \(msg)") }
         )
 
         let config = WKWebViewConfiguration()

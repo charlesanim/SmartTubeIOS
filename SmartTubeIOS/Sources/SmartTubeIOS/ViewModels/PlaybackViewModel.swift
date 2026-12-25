@@ -186,6 +186,7 @@ public final class PlaybackViewModel {
     let likeDislike: LikeDislikeController
     let comments: CommentsController
     let voteCounts: VoteCountsController
+    let liveChat: LiveChatController
     public var likeStatus: LikeStatus { likeDislike.likeStatus }
     public func like() { likeDislike.like(videoId: currentVideo?.id) }
     public func dislike() { likeDislike.dislike(videoId: currentVideo?.id) }
@@ -470,6 +471,10 @@ public final class PlaybackViewModel {
         self.comments = CommentsController(api: api)
         self.voteCounts = VoteCountsController(
             logError: { msg in playerLog.error("[voteCounts] \(msg)") }
+        )
+        self.liveChat = LiveChatController(
+            api: api,
+            logError: { msg in playerLog.error("[liveChat] \(msg)") }
         )
 
         player.allowsExternalPlayback = true
