@@ -2,6 +2,11 @@
 enum AccessibilityID {
     enum Settings {
         static let voteCountsToggle = "settings.voteCountsToggle"
+        static let channelLink = "settings.channelLink"
+        static let addAccountButton = "settings.addAccountButton"
+        static let signInButton = "settings.signInButton"
+        static let signOutButton = "settings.signOutButton"
+        static let parkedAccountRow = "settings.parkedAccountRow"
     }
 
     enum Player {

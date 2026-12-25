@@ -167,10 +167,19 @@ public actor VideoPreloadCache {
 
     // MARK: - Public: auth token
 
+    /// Goes up whenever another account, or none, becomes active.
+    public private(set) var accountSession = 0
+    /// The new account's token hasn't arrived yet, so anything stored until then was requested without it.
+    private var awaitsAccountToken = false
+
     /// Forward the current auth token so prefetch requests can make authenticated calls.
     /// Call this from PlaybackViewModel.updateAuthToken and at app launch.
     public func setAuthToken(_ token: String?) async {
         cacheLog.notice("[auth] setAuthToken: \(token != nil ? "present" : "nil", privacy: .public)")
+        if token != nil, awaitsAccountToken {
+            awaitsAccountToken = false
+            evictAuthSensitiveData()
+        }
         await api.setAuthToken(token)
     }
 
@@ -385,7 +394,10 @@ public actor VideoPreloadCache {
 
     // MARK: - Public: store (write after live fetch)
 
-    public func store(playerInfo: PlayerInfo, for videoId: String) {
+    /// `session` is the `accountSession` in which the request was made: a player response
+    /// carries tracking URLs, which are bound to the account.
+    public func store(playerInfo: PlayerInfo, for videoId: String, session: Int? = nil) {
+        guard session == nil || session == accountSession else { return }
         cacheLog.notice(
             "[store] playerInfo \(videoId, privacy: .public) formats=\(playerInfo.formats.count, privacy: .public) hls=\(playerInfo.hlsURL != nil, privacy: .public) adaptive=\(playerInfo.bestAdaptiveVideoURL != nil, privacy: .public)"
         )
@@ -393,20 +405,41 @@ public actor VideoPreloadCache {
         touch(videoId)
     }
 
-    public func store(trackingURLs: PlaybackTrackingURLs?, for videoId: String) {
+    /// `session` is the `accountSession` in which the request was made.
+    public func store(trackingURLs: PlaybackTrackingURLs?, for videoId: String, session: Int) {
+        guard session == accountSession else { return }
         cacheLog.debug(
             "[store] trackingURLs \(videoId, privacy: .public) present=\(trackingURLs != nil, privacy: .public)")
         trackingCache[videoId] = CacheEntry(value: trackingURLs, storedAt: .init(), ttl: Self.trackingTTL)
         touch(videoId)
     }
 
-    public func store(nextInfo: NextInfo, for videoId: String) {
+    /// `session` is the `accountSession` in which the request was made.
+    public func store(nextInfo: NextInfo, for videoId: String, session: Int? = nil) {
+        guard session == nil || session == accountSession else { return }
         cacheLog.debug(
             "[store] nextInfo \(videoId, privacy: .public) related=\(nextInfo.relatedVideos.count, privacy: .public) chapters=\(nextInfo.chapters.count, privacy: .public)"
         )
         nextInfoCache[videoId] = CacheEntry(value: nextInfo, storedAt: .init(), ttl: Self.nextInfoTTL)
         disk.store(nextInfo, videoId: videoId, dataType: "nextInfo")
         touch(videoId)
+    }
+
+    /// Fetches `videoId`'s next info and caches it. An answer for an account that is no longer
+    /// active is dropped and requested once more. So is one that `api` got with another token than
+    /// this cache has: after a switch, the new token reaches them at different moments.
+    public func fetchNextInfo(videoId: String, using api: InnerTubeAPI) async -> NextInfo? {
+        for _ in 0..<2 {
+            let session = accountSession
+            let token = await self.api.authToken
+            let hasSameToken = await api.authToken == token
+            guard let fresh = try? await api.fetchNextInfo(videoId: videoId) else { return nil }
+            let keptToken = await api.authToken == token
+            guard hasSameToken, keptToken, session == accountSession else { continue }
+            store(nextInfo: fresh, for: videoId)
+            return fresh
+        }
+        return nil
     }
 
     public func store(endCards: [EndCard], for videoId: String) {
@@ -490,12 +523,29 @@ public actor VideoPreloadCache {
 
     // MARK: - Public: auth invalidation
 
-    /// Call on sign-out: tracking URLs and like-status in nextInfo are account-bound.
+    /// Call when another account, or none, becomes active. Requests already under way for the
+    /// old one can no longer store their results. Pass its credentials: the new account's may have
+    /// arrived already, and those stay.
+    public func endAccountSession(token: String?, sapisid: String?) async {
+        accountSession += 1
+        awaitsAccountToken = true
+        evictAuthSensitiveData()
+        // Queued requests carry the old token, and running ones fetch the old account's data.
+        prefetchQueue.removeAll()
+        prefetchTasks.values.forEach { $0.cancel() }
+        prefetchTasks.removeAll()
+        inFlightPlayerFetches.removeAll()
+        await api.clearCredentials(token: token, sapisid: sapisid)
+    }
+
+    /// Call on sign-out: tracking URLs, also those in player responses, and like-status in
+    /// nextInfo are account-bound.
     public func evictAuthSensitiveData() {
         cacheLog.notice(
             "[evict] auth sign-out — clearing trackingCache (\(self.trackingCache.count, privacy: .public) entries) + nextInfoCache (\(self.nextInfoCache.count, privacy: .public) entries)"
         )
         trackingCache.removeAll()
+        playerInfoCache.removeAll()
         nextInfoCache.removeAll()
         // BUG-013 fix: also purge disk so nextInfo (likeStatus) cannot be read back after sign-out.
         disk.removeAll()
@@ -536,6 +586,7 @@ public actor VideoPreloadCache {
     ) async {
         guard !Task.isCancelled else { return }
         let startedAt = Date()
+        let session = accountSession
         let allowed = allowedPrefetchDataTypes
         cacheLog.notice(
             "[prefetch] START \(videoId, privacy: .public) allowed=\(allowed.sorted().joined(separator: ","), privacy: .public)"
@@ -578,10 +629,10 @@ public actor VideoPreloadCache {
 
         let elapsed = String(format: "%.2fs", Date().timeIntervalSince(startedAt))
 
-        if let player { store(playerInfo: player, for: videoId) }
+        if let player { store(playerInfo: player, for: videoId, session: session) }
         let tracking: PlaybackTrackingURLs? = player?.trackingURLs
-        store(trackingURLs: tracking, for: videoId)
-        if let next { store(nextInfo: next, for: videoId) }
+        store(trackingURLs: tracking, for: videoId, session: session)
+        if let next { store(nextInfo: next, for: videoId, session: session) }
         if let cards { store(endCards: cards, for: videoId) }
         store(sponsorSegments: sponsor, for: videoId)
         if let dearrow { store(deArrowBranding: dearrow, for: videoId) }

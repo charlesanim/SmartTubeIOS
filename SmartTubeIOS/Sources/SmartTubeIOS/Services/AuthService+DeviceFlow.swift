@@ -64,13 +64,15 @@ extension AuthService {
             do {
                 try await exchangeDeviceCode(deviceCode: deviceCode, creds: creds)
                 authLog.notice("✅ Token exchanged — fetching user info")
-                try await fetchUserInfo()
+                // The code is spent, so a failure from here on must not poll for it again.
+                finishActivation()
+                do { try await fetchUserInfo() } catch {
+                    authLog.error("fetchUserInfo after sign-in failed: \(String(describing: error))")
+                }
                 authLog.notice("✅ Signed in as \(self.accountName ?? "unknown")")
                 // Fetch YouTube.com SAPISID cookie for WEB_CREATOR SAPISIDHASH auth.
                 // Best-effort: runs in background, failure doesn't block sign-in.
                 Task { await self.fetchYouTubeWebCookies() }
-                pendingActivation = nil
-                pollTask = nil
                 return
             } catch AuthError.authorizationPending {
                 authLog.debug("Polling… (authorization_pending)")
@@ -79,12 +81,13 @@ extension AuthService {
                 authLog.notice("slow_down received — waiting extra 5s")
                 try? await Task.sleep(nanoseconds: UInt64(5 * 1_000_000_000))
                 continue
+            } catch is CancellationError {
+                return
             } catch let urlError as URLError {
                 authLog.notice("Network error during poll (transient, retrying): \(urlError.localizedDescription)")
                 continue
             } catch {
                 authLog.error("❌ Poll error: \(String(describing: error))")
-                if isSignedIn { return }
                 self.error = error
                 pendingActivation = nil
                 pollTask = nil
@@ -106,6 +109,13 @@ extension AuthService {
         ])
 
         let (data, response) = try await URLSession.shared.data(for: req)
+        try completeExchange(of: deviceCode, data: data, response: response)
+    }
+
+    /// Signs in with Google's answer to `exchangeDeviceCode`.
+    func completeExchange(of deviceCode: String, data: Data, response: URLResponse) throws {
+        // The user cancelled the sign-in or picked another account while the answer was on its way.
+        guard deviceCode == currentDeviceCode else { throw CancellationError() }
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
 
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -123,15 +133,25 @@ extension AuthService {
             }
         }
 
-        guard (200..<300).contains(statusCode) else { throw AuthError.tokenExchangeFailed }
+        guard (200..<300).contains(statusCode), let newToken = json["access_token"] as? String else {
+            throw AuthError.tokenExchangeFailed
+        }
 
-        accessToken = json["access_token"] as? String
-        if let r = json["refresh_token"] as? String { refreshToken = r }
+        let newId = (json["id_token"] as? String).flatMap(Self.gaiaId(fromIDToken:))
+        // Google may leave it out when an account signs in again; the known one stays valid then.
+        guard let newRefresh = json["refresh_token"] as? String ?? knownAccount(gaiaId: newId)?.refreshToken
+        else { throw AuthError.tokenExchangeFailed }
+
+        beginAccount(gaiaId: newId)
+        startWebSessionCleanup()
+        accessToken = newToken
+        refreshToken = newRefresh
         if let exp = json["expires_in"] as? TimeInterval {
             tokenExpiry = Date().addingTimeInterval(exp - 60)
         }
-        isSignedIn = accessToken != nil
-        saveToKeychain()
+        isSignedIn = true
+        completedSignIns += 1
+        commitAccount()
         scheduleProactiveRefresh()
     }
 }

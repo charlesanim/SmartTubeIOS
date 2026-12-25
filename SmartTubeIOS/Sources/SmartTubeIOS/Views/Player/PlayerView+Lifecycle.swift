@@ -655,7 +655,7 @@ extension PlayerView {
             // presenting. Only sync current user preferences; the video is already loading.
             vm.setPlaybackSpeed(store.settings.playbackSpeed)
             vm.updateSettings(store.settings)
-            vm.updateAuthToken(authService.accessToken)
+            vm.updateAuthToken(authService.accessToken, account: authService.accountSession)
             vm.updateSAPISID(authService.sapisid)
             if ProcessInfo.processInfo.arguments.contains("--uitesting-open-more-menu") {
                 swipeLog.notice(
@@ -689,7 +689,7 @@ extension PlayerView {
             }
             vm.setPlaybackSpeed(store.settings.playbackSpeed)
             vm.updateSettings(store.settings)
-            vm.updateAuthToken(authService.accessToken)
+            vm.updateAuthToken(authService.accessToken, account: authService.accountSession)
             // UI testing only: force-show controls so the test can find player.nextBtn.
             if ProcessInfo.processInfo.arguments.contains("--uitesting-show-controls") {
                 swipeLog.notice("[PlayerView] --uitesting-show-controls (non-iOS) — showing controls")
@@ -769,6 +769,13 @@ extension PlayerView {
                 break
             }
         }
+        #if !os(iOS)
+        // On iOS, AppEntry does this, also for a minimized player.
+        .onChange(of: authService.accessToken) { _, token in
+            vm.updateAuthToken(token, account: authService.accountSession)
+        }
+        .onChange(of: authService.sapisid) { _, sapisid in vm.updateSAPISID(sapisid) }
+        #endif
         #if os(iOS)
         // Create the PiP controller the first time the player actually starts
         // playing — AVPlayer must have a ready item for isPictureInPicturePossible

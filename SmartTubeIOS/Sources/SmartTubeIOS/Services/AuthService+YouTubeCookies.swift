@@ -36,6 +36,10 @@ extension AuthService {
             return
         }
 
+        // The user may switch accounts during these requests; answers for the old one are dropped.
+        let account = refreshToken
+        await webSessionCleanup?.value
+
         authLog.notice("[cookies] Fetching YouTube web session cookies for SAPISIDHASH auth")
 
         // Diagnostic + gaiaId extraction: tokeninfo returns `sub` (numeric Gaia ID) when `openid`
@@ -43,6 +47,7 @@ extension AuthService {
         if let infoURL = URL(string: "https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=\(token)"),
             let (infoData, _) = try? await URLSession.shared.data(from: infoURL)
         {
+            guard refreshToken == account else { return }
             let infoStr = String(data: infoData, encoding: .utf8) ?? "<non-UTF8>"
             authLog.notice("[cookies] tokeninfo=\(infoStr)")
             // Extract gaiaId from `sub` claim (only present when openid scope is in token)
@@ -50,11 +55,14 @@ extension AuthService {
                 let sub = infoJSON["sub"] as? String, !sub.isEmpty
             {
                 gaiaId = sub
+                persist { tokens, _ in await tokens.setGaiaId(sub) }
                 authLog.notice("[cookies] gaiaId=\(sub) — MultiBearer Multilogin enabled")
             } else {
                 authLog.notice("[cookies] gaiaId not in tokeninfo — token missing openid scope; need re-sign-in")
             }
         }
+
+        guard refreshToken == account else { return }
 
         // Step 1 — get uberauth via OAuthLogin endpoint (no-redirect session)
         let oauthLoginURL = URL(
@@ -90,13 +98,20 @@ extension AuthService {
 
         authLog.notice("[cookies] OAuthLogin redirect received — loading MergeSession")
 
-        // Step 2 — load MergeSession URL via shared session (sets SAPISID cookie)
-        // URLSession.shared uses HTTPCookieStorage.shared and follows redirects by default.
+        // Step 2 — load MergeSession URL (sets SAPISID cookie). The session keeps its cookies to
+        // itself until it's certain that the account is still active.
+        let webSession = URLSession(configuration: .ephemeral)
         do {
-            let (_, _) = try await URLSession.shared.data(from: mergeURL)
+            let (_, _) = try await webSession.data(from: mergeURL)
         } catch {
             authLog.notice("[cookies] MergeSession request failed: \(error.localizedDescription)")
             return
+        }
+
+        guard refreshToken == account else { return }
+
+        for cookie in webSession.configuration.httpCookieStorage?.cookies ?? [] {
+            HTTPCookieStorage.shared.setCookie(cookie)
         }
 
         // Step 3 — read SAPISID from shared cookie storage
@@ -110,7 +125,7 @@ extension AuthService {
         authLog.notice("[cookies] ✅ SAPISID obtained — WEB_CREATOR SAPISIDHASH auth enabled")
         sapisid = sapisidCookie.value
         // Persist to Keychain so it survives app restarts — no re-fetch needed on next launch.
-        Task { await tokenManager.setSAPISID(sapisidCookie.value) }
+        persist { tokens, _ in await tokens.setSAPISID(sapisidCookie.value) }
     }
 
     // MARK: - Google Multilogin fallback
@@ -147,11 +162,13 @@ extension AuthService {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            // Ephemeral: the response may set cookies, and the account may have changed by then.
+            (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
         } catch {
             authLog.notice("[cookies] Multilogin request failed: \(error.localizedDescription)")
             return
         }
+        guard accessToken == token else { return }
 
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -178,7 +195,7 @@ extension AuthService {
 
         authLog.notice("[cookies] ✅ SAPISID obtained via Multilogin — WEB_CREATOR SAPISIDHASH auth enabled")
         sapisid = value
-        Task { await tokenManager.setSAPISID(value) }
+        persist { tokens, _ in await tokens.setSAPISID(value) }
     }
 }
 

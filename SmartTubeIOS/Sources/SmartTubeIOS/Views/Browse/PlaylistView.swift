@@ -70,6 +70,15 @@ public struct PlaylistView: View {
         .onAppear {
             vm.load(playlistId: playlistId)
         }
+        // The playlist can stay open in its tab while the account is switched in Settings.
+        // Its token can arrive in the same update, and either handler may run first.
+        .onChange(of: auth.accountSession) {
+            // The queue belongs to this device rather than to an account.
+            guard playlistId != CurrentQueueStore.playlistID else { return }
+            vm.accountDidChange()
+            loadWithNewToken()
+        }
+        .onChange(of: auth.accessToken) { loadWithNewToken() }
         #if os(tvOS)
         .navigationDestination(item: $selectedVideo) { video in
             PlayerView(video: video, api: api)
@@ -87,6 +96,15 @@ public struct PlaylistView: View {
             Button("Dismiss", role: .cancel) { vm.error = nil }
         } message: { err in
             Text(err.localizedDescription)
+        }
+    }
+
+    private func loadWithNewToken() {
+        // After signing out, public playlists still load.
+        guard auth.accessToken != nil || !auth.isSignedIn, vm.videos.isEmpty else { return }
+        Task { [token = auth.accessToken] in
+            await api.setAuthToken(token)
+            vm.load(playlistId: playlistId)
         }
     }
 

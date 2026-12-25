@@ -38,6 +38,12 @@ public final class AuthService {
     public internal(set) var channels: [YouTubeChannel] = []
     /// Selected Brand Account; nil = primary account. Mirrored into ActiveChannel.shared.
     public internal(set) var activePageId: String?
+    /// Other signed-in Google accounts, ready to switch to (see AuthService+Accounts).
+    public internal(set) var parkedAccounts: [ParkedAccount] = []
+    /// Goes up with every finished sign-in, including one that adds another account.
+    public internal(set) var completedSignIns = 0
+    /// Goes up whenever another account, or none, becomes active.
+    public internal(set) var accountSession = 0
     public var error: Error?
 
     /// Non-nil while waiting for the user to enter the code at youtube.com/activate.
@@ -71,6 +77,11 @@ public final class AuthService {
     var refreshToken: String?
     var tokenExpiry: Date?
     var pollTask: Task<Void, Never>?
+    /// The last queued Keychain write; see `persist`.
+    @ObservationIgnored var lastWrite: Task<Void, Never>?
+    @ObservationIgnored var webSessionCleanup: Task<Void, Never>?
+    /// A switch happened offline, so the profile and cookies are fetched once a token arrives.
+    @ObservationIgnored var needsAccountSetup = false
 
     var credentialsFetcher = YouTubeClientCredentialsFetcher()
     // `openid` scope: required so that the token exchange response includes an id_token whose
@@ -87,12 +98,13 @@ public final class AuthService {
 
     // State persisted across foreground/background transitions so that the
     // poll loop can be restarted without re-requesting a device code.
-    private var currentDeviceCode: String?
+    var currentDeviceCode: String?
     private var currentInterval: TimeInterval = 5
     private var currentCreds: YouTubeClientCredentials?
     private var isSigningIn: Bool = false
 
     public let tokenManager: TokenManager
+    let parkedAccountStore: ParkedAccountStore
 
     // MARK: - Static endpoint URLs (known-valid literals)
 
@@ -100,9 +112,15 @@ public final class AuthService {
     static let tokenURL = URL(string: "https://oauth2.googleapis.com/token")!
     static let accountsListURL = URL(string: "https://www.youtube.com/youtubei/v1/account/accounts_list")!
 
-    public init() {
-        tokenManager = TokenManager()
+    public init(
+        tokenManager: TokenManager = TokenManager(),
+        parkedAccountStore: ParkedAccountStore = ParkedAccountStore()
+    ) {
+        self.tokenManager = tokenManager
+        self.parkedAccountStore = parkedAccountStore
+        parkedAccounts = parkedAccountStore.load()
         loadFromKeychain()
+        reconcileParkedAccounts()
         // UI-testing override: treat the session as signed-in so the home feed
         // renders its full shelves (including the injected Shorts row) without
         // requiring real keychain credentials.
@@ -144,9 +162,8 @@ public final class AuthService {
         }
         isSigningIn = true
         defer { isSigningIn = false }
-        pollTask?.cancel()
+        cancelSignIn()
         error = nil
-        pendingActivation = nil
         authLog.notice("beginSignIn() — fetching credentials…")
 
         let creds = await credentialsFetcher.credentials()
@@ -189,6 +206,11 @@ public final class AuthService {
     /// Cancel an in-progress activation.
     public func cancelSignIn() {
         pollTask?.cancel()
+        finishActivation()
+    }
+
+    /// Drops the device code, so returning to the foreground doesn't poll for it again.
+    func finishActivation() {
         pollTask = nil
         pendingActivation = nil
         currentDeviceCode = nil
@@ -197,7 +219,6 @@ public final class AuthService {
 
     /// Call when the app returns to the foreground while a sign-in is in progress.
     public func handleForeground() {
-        guard !isSignedIn, accessToken == nil else { return }
         guard let pending = pendingActivation, pending.expiresAt > Date() else { return }
         guard let deviceCode = currentDeviceCode, let creds = currentCreds else { return }
         authLog.notice("handleForeground() — restarting poll immediately")
@@ -227,20 +248,12 @@ public final class AuthService {
         }
     }
 
+    /// Signs out of the active account only. Parked accounts stay available in Settings.
     public func signOut() {
-        pollTask?.cancel()
-        pollTask = nil
-        tokenRefreshTask?.cancel()
-        tokenRefreshTask = nil
-        accessToken = nil
-        sapisid = nil
-        refreshToken = nil
-        tokenExpiry = nil
-        accountName = nil
-        accountAvatarURL = nil
-        resetChannels()
-        isSignedIn = false
-        pendingActivation = nil
+        let (oldToken, oldSapisid) = (accessToken, sapisid)
+        clearSession()
+        endAccountSession(token: oldToken, sapisid: oldSapisid)
+        startWebSessionCleanup()
         clearKeychain()
     }
 
@@ -248,19 +261,24 @@ public final class AuthService {
     /// Used by `--uitesting-sign-out` so UI tests can verify signed-out UI on a
     /// simulator that has real credentials stored in the keychain.
     public func clearSession() {
-        pollTask?.cancel()
-        pollTask = nil
+        cancelSignIn()
+        clearActiveAccount()
+        isSignedIn = false
+    }
+
+    /// Forgets everything held in memory about the active account.
+    func clearActiveAccount() {
         tokenRefreshTask?.cancel()
         tokenRefreshTask = nil
         accessToken = nil
         sapisid = nil
+        gaiaId = nil
         refreshToken = nil
         tokenExpiry = nil
         accountName = nil
         accountAvatarURL = nil
+        needsAccountSetup = false
         resetChannels()
-        isSignedIn = false
-        pendingActivation = nil
     }
 
     /// Clears EVERYTHING (in-memory + keychain + cookies). Used by the test
@@ -271,6 +289,8 @@ public final class AuthService {
     public func clearAllForTest() {
         clearSession()
         clearKeychain()
+        parkedAccounts = []
+        persist { _, store in store.save([]) }
         // Wipe both cookie stores (URLSession's binarycookies + WKWebView's
         // origin index). Without this, the IFrame would still see stale
         // cookies from the previous sign-in.
@@ -310,22 +330,29 @@ public final class AuthService {
     // MARK: - Proactive token refresh
 
     /// Schedules a background Task that sleeps until 5 minutes before expiry, then refreshes.
+    /// A failed refresh is retried with a growing delay, from 30 s to 10 min.
     func scheduleProactiveRefresh() {
         tokenRefreshTask?.cancel()
         guard let expiry = tokenExpiry, refreshToken != nil else { return }
-        let delay = max(expiry.timeIntervalSinceNow - 5 * 60, 0)
+        var delay = max(expiry.timeIntervalSinceNow - 5 * 60, 0)
         authLog.notice("scheduleProactiveRefresh() — refreshing in \(Int(delay))s")
         tokenRefreshTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard !Task.isCancelled, let self else { return }
-            guard self.isSignedIn, let refresh = self.refreshToken else { return }
-            let creds = await self.credentialsFetcher.credentials()
-            do {
-                try await self.refreshAccessToken(refreshToken: refresh, creds: creds)
-                authLog.notice("scheduleProactiveRefresh() — token refreshed ✅")
-                self.scheduleProactiveRefresh()
-            } catch {
-                authLog.error("scheduleProactiveRefresh() failed: \(String(describing: error))")
+            var retryDelay: TimeInterval = 30
+            while true {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard !Task.isCancelled, let self else { return }
+                guard self.isSignedIn, let refresh = self.refreshToken else { return }
+                let creds = await self.credentialsFetcher.credentials()
+                do {
+                    // Schedules the next refresh, which replaces this task.
+                    try await self.refreshAccessToken(refreshToken: refresh, creds: creds)
+                    authLog.notice("scheduleProactiveRefresh() — token refreshed ✅")
+                    return
+                } catch {
+                    authLog.error("scheduleProactiveRefresh() failed: \(String(describing: error))")
+                }
+                delay = retryDelay
+                retryDelay = min(retryDelay * 2, 10 * 60)
             }
         }
     }

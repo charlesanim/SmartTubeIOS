@@ -155,11 +155,15 @@ struct AppEntry: App {
                 .onChange(of: authService.accessToken, initial: true) { _, newToken in
                     Task {
                         await api.setAuthToken(newToken)
+                        await VideoPreloadCache.shared.setAuthToken(newToken)
                         await browseViewModel.updateAuthToken(newToken)
                     }
                 }
                 .onChange(of: authService.sapisid, initial: true) { _, newSapisid in
-                    Task { await api.setSAPISID(newSapisid) }
+                    Task {
+                        await api.setSAPISID(newSapisid)
+                        await VideoPreloadCache.shared.setSAPISID(newSapisid)
+                    }
                 }
                 .onChange(of: settingsStore.settings.enabledSections) { _, newSections in
                     browseViewModel.configureSections(newSections)
@@ -212,11 +216,15 @@ struct AppEntry: App {
                 .onChange(of: authService.accessToken, initial: true) { _, newToken in
                     Task {
                         await api.setAuthToken(newToken)
+                        await VideoPreloadCache.shared.setAuthToken(newToken)
                         await browseViewModel.updateAuthToken(newToken)
                     }
                 }
                 .onChange(of: authService.sapisid, initial: true) { _, newSapisid in
-                    Task { await api.setSAPISID(newSapisid) }
+                    Task {
+                        await api.setSAPISID(newSapisid)
+                        await VideoPreloadCache.shared.setSAPISID(newSapisid)
+                    }
                 }
                 .onChange(of: settingsStore.settings.enabledSections) { _, newSections in
                     browseViewModel.configureSections(newSections)
@@ -258,7 +266,8 @@ struct AppEntry: App {
                     #endif
                     .onChange(of: authService.accessToken, initial: true) { _, newToken in
                         #if os(iOS)
-                        playerStateStore.vm.updateAuthToken(newToken)
+                        playerStateStore.vm.updateAuthToken(newToken, account: authService.accountSession)
+                        tosPlayerStateStore.updateAuthToken(newToken, account: authService.accountSession)
                         #endif
                         Task {
                             await api.setAuthToken(newToken)
@@ -268,6 +277,7 @@ struct AppEntry: App {
                     .onChange(of: authService.sapisid, initial: true) { _, newSapisid in
                         #if os(iOS)
                         playerStateStore.vm.updateSAPISID(newSapisid)
+                        tosPlayerStateStore.updateSAPISID(newSapisid)
                         #endif
                         Task { await api.setSAPISID(newSapisid) }
                     }

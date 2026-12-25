@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let tokenLog = Logger(subsystem: appSubsystem, category: "Auth")
 
 // MARK: - TokenManager
 //
@@ -32,6 +35,8 @@ public actor TokenManager {
         public let sapisid: String?
         /// Selected Brand Account (nil = primary account).
         public let pageId: String?
+        /// Numeric Google Account ID, when known. Tells accounts apart when several are signed in.
+        public let gaiaId: String?
     }
 
     // MARK: - State
@@ -82,7 +87,8 @@ public actor TokenManager {
             accountAvatarURL: Self.kcGet(service: keychainService, key: "st_avatar_url")
                 .flatMap(URL.init(string:)),
             sapisid: Self.kcGet(service: keychainService, key: "st_sapisid"),
-            pageId: Self.kcGet(service: keychainService, key: "st_page_id")
+            pageId: Self.kcGet(service: keychainService, key: "st_page_id"),
+            gaiaId: Self.kcGet(service: keychainService, key: "st_gaia_id")
         )
         initialSnapshot = snap
         accessToken = snap.accessToken
@@ -122,6 +128,20 @@ public actor TokenManager {
         continuation?.yield(.refreshed(token: access, expiresAt: expiry))
     }
 
+    /// Replaces everything about the active account. The old account's values are deleted first,
+    /// so quitting midway can't leave one account's tokens next to another one's ID.
+    public func setAccount(_ account: ParkedAccount, access: String?, expiry: Date?) {
+        sapisid = nil
+        deleteFromKeychain()
+        // First, because launch reconciliation recognizes the account by it.
+        Self.kcSet(service: service, key: "st_refresh_token", value: account.refreshToken)
+        setGaiaId(account.gaiaId)
+        setPageId(account.pageId)
+        setToken(
+            access: access, refresh: account.refreshToken, expiry: expiry, accountName: account.name,
+            avatarURL: account.avatarURL)
+    }
+
     /// Persists the SAPISID cookie to Keychain so it survives app restarts and
     /// is available on the next launch without requiring a fresh cookie exchange.
     public func setSAPISID(_ value: String?) {
@@ -132,6 +152,10 @@ public actor TokenManager {
     public func setPageId(_ value: String?) {
         pageId = value
         Self.kcSet(service: service, key: "st_page_id", value: value)
+    }
+
+    public func setGaiaId(_ value: String?) {
+        Self.kcSet(service: service, key: "st_gaia_id", value: value)
     }
 
     public func clearToken() {
@@ -160,7 +184,7 @@ public actor TokenManager {
     private func deleteFromKeychain() {
         for key in [
             "st_access_token", "st_refresh_token", "st_token_expiry",
-            "st_account_name", "st_avatar_url", "st_sapisid", "st_page_id",
+            "st_account_name", "st_avatar_url", "st_sapisid", "st_page_id", "st_gaia_id",
         ] {
             Self.kcDelete(service: service, key: key)
         }
@@ -169,7 +193,7 @@ public actor TokenManager {
     // MARK: - Static (nonisolated) Keychain helpers
     // Static methods are nonisolated — safe to call from actor init.
 
-    private static func kcGet(service: String, key: String) -> String? {
+    static func kcGet(service: String, key: String) -> String? {
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
@@ -184,14 +208,26 @@ public actor TokenManager {
         return String(data: data, encoding: .utf8)
     }
 
-    private static func kcSet(service: String, key: String, value: String?) {
-        let deleteQuery: [CFString: Any] = [
+    static func kcSet(service: String, key: String, value: String?) {
+        guard let value, let data = value.data(using: .utf8) else { return kcDelete(service: service, key: key) }
+        // Updating in place never leaves a moment without a value.
+        let itemQuery: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
             kSecAttrAccount: key,
         ]
-        SecItemDelete(deleteQuery as CFDictionary)
-        guard let value, let data = value.data(using: .utf8) else { return }
+        let changes: [CFString: Any] = [
+            kSecValueData: data,
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        let updated = SecItemUpdate(itemQuery as CFDictionary, changes as CFDictionary)
+        guard updated == errSecItemNotFound else {
+            // The old value stays: these are refresh tokens, and a failed write must not lose them.
+            if updated != errSecSuccess {
+                tokenLog.error("Keychain update of \(key, privacy: .public) failed: \(updated)")
+            }
+            return
+        }
         let addQuery: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
@@ -199,7 +235,8 @@ public actor TokenManager {
             kSecValueData: data,
             kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock,
         ]
-        SecItemAdd(addQuery as CFDictionary, nil)
+        let added = SecItemAdd(addQuery as CFDictionary, nil)
+        if added != errSecSuccess { tokenLog.error("Keychain add of \(key, privacy: .public) failed: \(added)") }
     }
 
     private static func kcDelete(service: String, key: String) {

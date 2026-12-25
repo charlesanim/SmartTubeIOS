@@ -46,8 +46,10 @@ extension TOSPlayerViewModel {
         let videoId = videoId
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.trackingSessionTask = nil }
             let urls = await self.api.fetchHistoryTrackingURLs(videoId: videoId)
+            // Cancelled when the account or its token changes; a new task may be running by now.
+            guard !Task.isCancelled else { return }
+            self.trackingSessionTask = nil
             self.tracker.setTrackingURLs(urls)
             self.lastTrackingResolveFailureAt = self.tracker.hasTrackingSession ? nil : Date()
         }
@@ -103,9 +105,11 @@ extension TOSPlayerViewModel {
         // the true state once the API call lands. A live fetch here would mean pulling
         // in the standard player's much larger nextInfo/related-videos prefetch chain
         // for a cosmetic-only initial-state nicety — out of proportion to this transfer.
-        let videoId = videoId
+        let (videoId, account) = (videoId, authAccount)
         Task {
             let cached = await VideoPreloadCache.shared.consume(videoId: videoId)
+            // It belongs to the previous account. `updateAuthToken` looks up what the new one needs.
+            guard account == self.authAccount else { return }
             // Outer nil = not cached (treat as "no URLs yet"); inner nil = cached "no URLs".
             // `?? nil` flattens PlaybackTrackingURLs?? → PlaybackTrackingURLs? either way.
             if let cachedURLs = cached.trackingURLs ?? nil {

@@ -125,8 +125,9 @@ extension TOSPlayerViewModel {
             guard isStale else { return }
             Task(priority: .background) { [weak self] in
                 guard let self else { return }
-                guard let fresh = try? await self.api.fetchNextInfo(videoId: videoId) else { return }
-                await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId)
+                guard
+                    let fresh = await VideoPreloadCache.shared.fetchNextInfo(videoId: videoId, using: self.api)
+                else { return }
                 await MainActor.run {
                     let updated = self.filter(fresh.relatedVideos, videoId: videoId)
                     tosLog.notice("[navigation] revalidated — \(updated.count) related video(s) for \(videoId)")
@@ -137,12 +138,11 @@ extension TOSPlayerViewModel {
             return
         }
 
-        guard let fresh = try? await api.fetchNextInfo(videoId: videoId) else {
+        guard let fresh = await VideoPreloadCache.shared.fetchNextInfo(videoId: videoId, using: api) else {
             tosLog.notice("[navigation] fetchNextInfo failed for \(videoId)")
             await searchFallback()
             return
         }
-        await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId)
         relatedVideos = filter(fresh.relatedVideos, videoId: videoId)
         chapters = fresh.chapters
         tosLog.notice(

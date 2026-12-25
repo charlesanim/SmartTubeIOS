@@ -97,13 +97,17 @@ struct PlaylistPickerSheet: View {
 
     private func select(_ playlist: PlaylistInfo) {
         isSubmitting = true
+        let watchLater = WatchLaterMembershipStore.shared
+        let account = watchLater.account
         Task {
             do {
                 try await api.addToPlaylist(playlistId: playlist.id, videoId: video.id)
-                if playlist.id == "WL" { WatchLaterMembershipStore.shared.markSaved(video, setVideoId: nil) }
+                // Another account became active: what follows would act on its playlists.
+                guard watchLater.account == account else { return dismiss() }
+                if playlist.id == "WL" { watchLater.markSaved(video, setVideoId: nil, account: account) }
                 if mode == .move, let sourcePlaylistId, let setVideoId = video.setVideoId {
                     try await api.removeFromPlaylist(playlistId: sourcePlaylistId, setVideoId: setVideoId)
-                    if sourcePlaylistId == "WL" { WatchLaterMembershipStore.shared.markRemoved(video.id) }
+                    if sourcePlaylistId == "WL" { watchLater.markRemoved(video.id, account: account) }
                 }
                 onFinished(.success(playlist))
             } catch {
