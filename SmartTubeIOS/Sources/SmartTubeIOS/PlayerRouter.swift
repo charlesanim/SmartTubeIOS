@@ -14,6 +14,9 @@ import SmartTubeIOSCore
 // place instead of duplicated across every view.
 //
 // Routing rules:
+//   - While a TV is connected (PlayerStateStore.remote), the video plays there. Incognito
+//     videos stay on the phone, since the TV would add them to its own watch history. So do
+//     Shorts, which the phone plays in a vertical feed.
 //   - If `settings.useTOSPlayerOnIOS` is true (off by default) and this video
 //     hasn't previously hit a fatal embed
 //     error (TOSPlayerStateStore.fallbackVideoId), present the WKWebView-based
@@ -38,6 +41,12 @@ public final class PlayerRouter {
     /// `incognito` (#94) skips recording this video to watch history / resume
     /// position in either pipeline.
     public func open(video: Video, api: InnerTubeAPI, incognito: Bool = false) {
+        if playerState.remote.isConnected && !incognito && !video.isShort {
+            if playerState.presentation != .hidden { playerState.stop() }
+            if tosState.presentation != .hidden { tosState.stop() }
+            playerState.remote.load(video)
+            return
+        }
         if settingsStore.settings.useTOSPlayerOnIOS && tosState.fallbackVideoId != video.id {
             if playerState.presentation != .hidden { playerState.stop() }
             tosState.play(video: video, api: api, incognito: incognito)
