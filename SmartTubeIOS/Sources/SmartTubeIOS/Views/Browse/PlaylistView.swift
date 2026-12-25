@@ -70,6 +70,15 @@ public struct PlaylistView: View {
         .onAppear {
             vm.load(playlistId: playlistId)
         }
+        // The playlist can stay open in its tab while the account is switched in Settings.
+        .onChange(of: auth.accountSession) { vm.accountDidChange() }
+        .onChange(of: auth.accessToken) { _, token in
+            guard let token, vm.videos.isEmpty else { return }
+            Task {
+                await api.setAuthToken(token)
+                vm.load(playlistId: playlistId)
+            }
+        }
         #if os(tvOS)
         .navigationDestination(item: $selectedVideo) { video in
             PlayerView(video: video, api: api)
