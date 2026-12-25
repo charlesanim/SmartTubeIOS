@@ -34,7 +34,7 @@ struct TVRemoteView: View {
                     Button("Play in the TV's YouTube App (shows ads)") {
                         Task { await remote.playFailedVideoInYouTubeApp() }
                     }
-                    .accessibilityIdentifier("tvRemote.fallbackButton")
+                    .accessibilityIdentifier(AccessibilityID.TVRemote.fallbackButton)
                 }
                 switch remote.phase {
                 case .disconnected:
@@ -101,7 +101,7 @@ private struct CastPickerSection: View {
                     } label: {
                         Label(device.name, systemImage: AppSymbol.tvMediabox)
                     }
-                    .accessibilityIdentifier("tvRemote.cast.\(device.name)")
+                    .accessibilityIdentifier(AccessibilityID.TVRemote.cast(named: device.name))
                     Spacer()
                     Menu {
                         Button("Play Without Ads") { onPick(device) }
