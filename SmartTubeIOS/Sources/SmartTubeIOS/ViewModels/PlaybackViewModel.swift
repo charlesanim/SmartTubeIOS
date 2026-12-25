@@ -346,6 +346,11 @@ public final class PlaybackViewModel {
     /// Manages watch-history state: position saving, playback-started ping,
     /// and watchtime segment reporting. See WatchtimeTracker.
     var tracker: WatchtimeTracker
+    /// When true, the current video leaves no watch history or resume position (#94).
+    /// Reset by the next `load(video:)`, so autoplay and next/previous record normally.
+    var isIncognito = false
+    /// Whether the current video may be written to watch history.
+    var recordsHistory: Bool { settings.historyState == .enabled && !isIncognito }
 
     // AVMediaSelectionGroup (forwarded to AudioTrackManager)
     @ObservationIgnored nonisolated var audioSelectionGroup: AVMediaSelectionGroup? {
@@ -378,6 +383,8 @@ public final class PlaybackViewModel {
     /// Phase 2 background work: nextInfo, endCards, trackingURLs, neighbour prefetch.
     /// Cancelled at the start of every new load() and in stop().
     var phase2Task: Task<Void, Never>?
+    /// What loadAsync gathered for Phase 2, for whichever client ends up playing the video.
+    var phase2Input: Phase2Input?
     /// Background prefetch task: either fetches AndroidVR playerInfo (muxed fallback)
     /// or pre-warms AVAssetTrack arrays for the user's preferred quality tier.
     /// Cancelled on every new video load.

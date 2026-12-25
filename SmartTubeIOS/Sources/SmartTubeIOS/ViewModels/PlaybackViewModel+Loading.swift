@@ -13,7 +13,7 @@ private let playerLog = CrashlyticsLogger(category: "Player")
 
 extension PlaybackViewModel {
 
-    public func load(video: Video) {
+    public func load(video: Video, incognito: Bool = false) {
         playerLog.notice(
             "[load] load() called — id=\(video.id) currentVideo=\(self.currentVideo?.id ?? "nil") isLoading=\(self.isLoading) player.item=\(self.player.currentItem != nil)"
         )
@@ -34,6 +34,7 @@ extension PlaybackViewModel {
         // Each duplicate spawns its own loadAsync → its own Crashlytics event storm.
         if currentVideo?.id == video.id, isLoading {
             playerLog.notice("[load] already loading \(video.id) — ignoring duplicate call")
+            if incognito { isIncognito = true }
             return
         }
         CrashlyticsLogger.setVideoContext(id: video.id, title: video.title)
@@ -59,6 +60,9 @@ extension PlaybackViewModel {
         // Expected: <0.1s in-app → ~0.5s reported (XCTest polling overhead only).
         if let parked = parkedVideoId,
             parked == video.id,
+            // Switching incognito on or off needs the fresh tracking session below; resuming
+            // the old one would report what was watched privately.
+            isIncognito == incognito,
             let parkedItem = player.currentItem,
             parkedItem.status == .readyToPlay
         {
@@ -120,7 +124,7 @@ extension PlaybackViewModel {
         // Report watchtime for the video being replaced before tearing it down.
         // This is the only opportunity when switching via load() directly (e.g. autoplay),
         // since stop()/suspend() are not called in that path.
-        if settings.historyState == .enabled, duration > 0 {
+        if recordsHistory, duration > 0 {
             let pos = self.currentTime
             let dur = self.duration
             let flush = tracker.transition(
@@ -133,9 +137,12 @@ extension PlaybackViewModel {
                 flushPosition: 0, flushDuration: 0)
         }
 
+        // Only now: the flush above belongs to the previous video and its own mode.
+        isIncognito = incognito
+
         // #150: on-device history, kept alongside the account reporting (which YouTube
         // doesn't always credit for device-code sign-in).
-        if settings.historyState == .enabled {
+        if recordsHistory {
             LocalWatchHistoryStore.shared.record(video)
         }
 
@@ -286,10 +293,14 @@ extension PlaybackViewModel {
         playerLog.notice(
             "[suspend] suspend() called — currentVideo=\(self.currentVideo?.id ?? "nil") currentTime=\(Int(self.currentTime))s"
         )
-        if settings.historyState == .enabled, duration > 0 {
+        if recordsHistory, duration > 0 {
             let pos = self.currentTime
             let dur = self.duration
+            let videoId = self.tracker.videoId
             Task {
+                // Another video, possibly incognito, may have loaded before this runs. load()
+                // already flushed this one, so writing now would credit the wrong video.
+                guard self.tracker.videoId == videoId, self.recordsHistory else { return }
                 await self.tracker.checkpoint(position: pos, duration: dur)
                 playerLog.notice("Saved position \(Int(pos))s for suspend")
             }
@@ -623,6 +634,16 @@ extension PlaybackViewModel {
                 }
             }
 
+            // A newer load() has its own state by now; don't overwrite it.
+            try Task.checkCancellation()
+            // Everything the fallback clients need too. YouTube usually gives the iOS client
+            // no stream URLs, so the fetch below throws and one of them plays the video.
+            let sponsorCached = applyCachedSponsorSegments(cached, for: video)
+            phase2Input = Phase2Input(
+                videoId: video.id, cached: cached, trackingURLs: cachedTrackingURLs,
+                authTrackingTask: authTrackingTask, sponsorCached: sponsorCached)
+            await loadSavedPosition(for: video)
+
             // Fetch player info using the iOS client (unauthenticated).
             // If YouTube returns UNPLAYABLE/LOGIN_REQUIRED and the user is signed in,
             // automatically retry with the authenticated TV client before showing an error.
@@ -713,51 +734,6 @@ extension PlaybackViewModel {
             let prefURL = info.preferredStreamURL
             playerLog.notice("preferredStreamURL=\(prefURL?.absoluteString.prefix(120) ?? "nil")")
 
-            // --- SponsorBlock ---
-            // Segments from the cache are applied inline (fast path, zero network cost).
-            // Stale segments are applied immediately and revalidated in Phase 2.
-            // When not cached, the fetch is deferred to Phase 2 (runs concurrently with
-            // AVPlayer buffering) so it does not block the spinner.
-            sponsorSegments = []
-            let channelIsExcluded =
-                video.channelId.map {
-                    settings.sponsorBlockExcludedChannels.keys.contains($0)
-                } ?? false
-            playerLog.notice(
-                "[sponsorBlock] enabled=\(settings.sponsorBlockEnabled) channelExcluded=\(channelIsExcluded) categories=\(settings.activeSponsorCategories.count)"
-            )
-            var sponsorCached = false
-            if settings.sponsorBlockEnabled, !channelIsExcluded {
-                if let cachedSegments = cached.sponsorSegments {
-                    // Cache hit (fresh or stale) — apply immediately.
-                    let isStaleSponsor = cached.staleFields.contains(.sponsorSegments)
-                    let minDur = settings.sponsorBlockMinSegmentDuration
-                    let filtered =
-                        minDur > 0
-                        ? cachedSegments.filter { ($0.end - $0.start) >= minDur }
-                        : cachedSegments
-                    sponsorSegments = filtered
-                    let sbCacheLabel = isStaleSponsor ? "STALE" : "HIT"
-                    playerLog.notice(
-                        "[sponsorBlock] cache \(sbCacheLabel): \(cachedSegments.count) raw -> \(filtered.count) applied"
-                    )
-                    // Mark as "not fully cached" only when stale so Phase 2 revalidates.
-                    sponsorCached = !isStaleSponsor
-                } else {
-                    playerLog.notice("[sponsorBlock] cache MISS — will fetch in phase2")
-                }
-                // Full miss or stale: Phase 2 will fetch or revalidate.
-            } else {
-                playerLog.notice("[sponsorBlock] skipped (disabled or channel excluded)")
-                sponsorCached = true  // disabled/excluded — no fetch needed in Phase 2
-            }
-
-            // Restore saved watch position (mirrors VideoStateController)
-            let savedState = await VideoStateStore.shared.state(for: video.id)
-            if let pos = savedState?.position, pos > 5 {
-                savedPositionToRestore = pos
-                playerLog.notice("Restoring position \(Int(pos))s for \(video.id)")
-            }
             // Filter the quality picker to only heights that the HLS manifest actually
             // offers. The iOS player response lists all adaptive CDN formats at every
             // quality, but the HLS variant playlist may omit qualities the CDN has not
@@ -792,7 +768,7 @@ extension PlaybackViewModel {
                     playerLog.notice("⚠️ adaptive-only iOS response — trying adaptive composition (c=IOS may be rqh=0)")
                     if await tryAllStreams(video: video, info: info, label: "iOS", skipMuxed: true) { return }
                     playerLog.notice("⚠️ iOS adaptive composition failed — retrying exhaustively")
-                    await exhaustiveRetry(video: video, originalError: nil, playerInfo: info, cached: cached)
+                    await exhaustiveRetry(video: video, originalError: nil, playerInfo: info)
                     return
                 }
                 playerLog.error("❌ No stream URL after successful parse (should not happen)")
@@ -806,7 +782,7 @@ extension PlaybackViewModel {
             if info.hlsURL == nil {
                 playerLog.notice(
                     "⚠️ iOS response: no HLS — routing to exhaustiveRetry for adaptive quality before muxed fallback")
-                await exhaustiveRetry(video: video, originalError: nil, playerInfo: info, cached: cached)
+                await exhaustiveRetry(video: video, originalError: nil, playerInfo: info)
                 return
             }
             // For initial load always use the master HLS manifest so that AVPlayer
@@ -1140,22 +1116,13 @@ extension PlaybackViewModel {
             // detection requires a parseable body, these arrive here as httpError(403).
             // Route them to exhaustiveRetry too — unauthenticated fallback clients may
             // succeed without the broken token. Firebase: 5f445659 (APIError(0) HTTP 403).
-            let shouldRetryWithFallback: Bool
-            if let apiErr = error as? APIError {
-                switch apiErr {
-                case .signInRequired:
-                    shouldRetryWithFallback = hasAuthToken
-                case .httpError(403):
-                    shouldRetryWithFallback = hasAuthToken
-                default:
-                    shouldRetryWithFallback = false
-                }
-            } else {
-                shouldRetryWithFallback = false
-            }
-            if shouldRetryWithFallback {
+            //
+            // streamURLsMissing is the normal answer to the iOS client since YouTube limited it
+            // to its own streaming protocol, so it goes to the fallback clients for everyone.
+            if let apiError = error as? APIError, apiError.canRetryWithOtherClients(isSignedIn: hasAuthToken) {
+                isLoading = true
                 playerLog.notice(
-                    "⚠️ \(error.localizedDescription) from primary client (signed-in user) — routing to exhaustiveRetry for fallback clients"
+                    "⚠️ \(error.localizedDescription) from primary client — routing to exhaustiveRetry for fallback clients"
                 )
                 exhaustiveRetryTask?.cancel()
                 exhaustiveRetryTask = Task { [weak self] in
@@ -1174,10 +1141,14 @@ extension PlaybackViewModel {
             "[stop] stop() called — currentVideo=\(self.currentVideo?.id ?? "nil") currentTime=\(Int(self.currentTime))s isLoading=\(self.isLoading)"
         )
         // Save watch position before stopping (mirrors VideoStateController)
-        if settings.historyState == .enabled, duration > 0 {
+        if recordsHistory, duration > 0 {
             let pos = self.currentTime
             let dur = self.duration
+            let videoId = self.tracker.videoId
             Task {
+                // Another video, possibly incognito, may have loaded before this runs. load()
+                // already flushed this one, so writing now would credit the wrong video.
+                guard self.tracker.videoId == videoId, self.recordsHistory else { return }
                 await self.tracker.checkpoint(position: pos, duration: dur)
                 playerLog.notice("Saved position \(Int(pos))s for stop")
             }
@@ -1281,7 +1252,53 @@ extension PlaybackViewModel {
         }
     }
 
+    // MARK: - Preparation shared with the fallback clients
+
+    /// Applies cached SponsorBlock segments, at no network cost. Returns false if Phase 2 has to
+    /// fetch or revalidate them; it does so while the player buffers, so the spinner isn't held up.
+    func applyCachedSponsorSegments(_ cached: CachedVideoData, for video: Video) -> Bool {
+        sponsorSegments = []
+        let channelIsExcluded = video.channelId.map { settings.sponsorBlockExcludedChannels.keys.contains($0) } ?? false
+        playerLog.notice(
+            "[sponsorBlock] enabled=\(settings.sponsorBlockEnabled) channelExcluded=\(channelIsExcluded) categories=\(settings.activeSponsorCategories.count)"
+        )
+        guard settings.sponsorBlockEnabled, !channelIsExcluded else { return true }
+        guard let segments = cached.sponsorSegments else {
+            playerLog.notice("[sponsorBlock] cache MISS — will fetch in phase2")
+            return false
+        }
+        let minDuration = settings.sponsorBlockMinSegmentDuration
+        sponsorSegments = segments.filter { minDuration <= 0 || $0.end - $0.start >= minDuration }
+        let isStale = cached.staleFields.contains(.sponsorSegments)
+        playerLog.notice(
+            "[sponsorBlock] cache \(isStale ? "STALE" : "HIT"): \(segments.count) raw -> \(sponsorSegments.count) applied"
+        )
+        return !isStale
+    }
+
+    /// Looks up where the user left off (mirrors VideoStateController). The player seeks there
+    /// once it is ready.
+    func loadSavedPosition(for video: Video, from store: VideoStateStore = .shared) async {
+        let position = await store.state(for: video.id)?.position ?? 0
+        // Another video may have been opened in the meantime.
+        guard !Task.isCancelled, currentVideo?.id == video.id else { return }
+        savedPositionToRestore = position > 5 ? position : nil
+        if position > 5 { playerLog.notice("Restoring position \(Int(position))s for \(video.id)") }
+    }
+
     // MARK: - Phase 2: Background enrichment
+
+    /// What Phase 2 needs besides the `PlayerInfo` of the stream that plays.
+    struct Phase2Input {
+        let videoId: String
+        var cached = CachedVideoData(
+            playerInfo: nil, trackingURLs: nil, nextInfo: nil, endCards: nil, sponsorSegments: nil,
+            deArrowBranding: nil, staleFields: [])
+        var trackingURLs: PlaybackTrackingURLs?
+        /// Fetches the account's tracking URLs; without them YouTube records no watch history.
+        var authTrackingTask: Task<PlaybackTrackingURLs?, Never>?
+        var sponsorCached = false
+    }
 
     /// Runs concurrently with playback after Phase 1 completes.
     /// Fetches data that is not needed to start AVPlayer: related videos, end cards,

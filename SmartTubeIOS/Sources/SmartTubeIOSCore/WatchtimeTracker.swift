@@ -40,7 +40,7 @@ public final class WatchtimeTracker {
 
     private let api: InnerTubeAPI
 
-    private var videoId: String = ""
+    public private(set) var videoId: String = ""
     private var cpn: String = ""
     private var trackingURLs: PlaybackTrackingURLs?
     /// Nil until the first checkpoint() — the lazy segment start.

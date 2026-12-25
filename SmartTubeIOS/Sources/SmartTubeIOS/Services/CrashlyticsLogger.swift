@@ -17,6 +17,23 @@ public struct CrashlyticsLogger: Sendable {
     /// is a fatal error, not a silent no-op.
     public nonisolated(unsafe) static var isEnabled = true
 
+    /// Whether the app bundles a usable `GoogleService-Info.plist`. Builds without a Firebase
+    /// project ship none or the placeholder example. `FirebaseApp.configure()` crashes without
+    /// one, and would report to a project that doesn't exist with the other.
+    public static var hasFirebaseConfig: Bool {
+        guard let url = Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist"),
+            let config = NSDictionary(contentsOf: url)
+        else { return false }
+        return isUsableAppID(config["GOOGLE_APP_ID"] as? String)
+    }
+
+    /// Firebase app IDs look like `1:1234567890:ios:321abc456def7890`. The placeholder example
+    /// has that shape too, because Crashlytics' build phase validates it, but its hash is all zeros.
+    static func isUsableAppID(_ appID: String?) -> Bool {
+        guard let match = appID?.wholeMatch(of: /1:\d+:ios:([0-9a-f]+)/) else { return false }
+        return match.1.contains { $0 != "0" }
+    }
+
     /// Short identifier (8 hex chars) generated once per app session, independent of
     /// `isEnabled` — it's shown in the Stats for Nerds debug overlay purely as a local
     /// reference number even when analytics reporting is off.
