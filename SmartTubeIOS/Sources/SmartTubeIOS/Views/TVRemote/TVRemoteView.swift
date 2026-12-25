@@ -45,7 +45,7 @@ struct TVRemoteView: View {
                     }
                     Button("Cancel", role: .cancel) { remote.disconnect() }
                 case .connected(let name):
-                    if let handoff, case let video = handoff.video(), remote.video?.id != video.id {
+                    if let handoff, case let video = handoff.video(), !video.isShort, remote.video?.id != video.id {
                         Button("Play “\(video.title)” on \(name)") { work = Task { await send(handoff) } }
                             .accessibilityIdentifier(AccessibilityID.TVRemote.handOffButton)
                     }
@@ -91,6 +91,8 @@ struct TVRemoteView: View {
     /// If the TV doesn't get the video, the sheet stays open and the phone's player stays paused behind it.
     private func send(_ handoff: TVHandoff) async {
         let (video, position) = (handoff.video(), handoff.position())
+        // The phone may have moved on to a Short in the meantime, and those stay there.
+        guard !video.isShort else { return }
         handoff.pausePhone()
         if await remote.handOver(video, position: position) { dismiss() }
     }

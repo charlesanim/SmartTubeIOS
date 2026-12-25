@@ -295,11 +295,15 @@ private actor FakeSession: RemotePlaybackSession {
     private let fails: Bool
     private let endsWhileConnecting: Bool
     private let losesCommands: Bool
+    private let deliveredCommands: Int
     private(set) var commands: [RemoteCommand] = []
 
-    init(fails: Bool = false, endsWhileConnecting: Bool = false, losesCommands: Bool = false) {
+    init(
+        fails: Bool = false, endsWhileConnecting: Bool = false, losesCommands: Bool = false, deliveredCommands: Int = 0
+    ) {
         self.fails = fails
         self.losesCommands = losesCommands
+        self.deliveredCommands = deliveredCommands
         self.endsWhileConnecting = endsWhileConnecting
         (events, continuation) = AsyncStream.makeStream()
     }
@@ -313,7 +317,7 @@ private actor FakeSession: RemotePlaybackSession {
     }
     func send(_ command: RemoteCommand) -> Bool {
         commands.append(command)
-        return !losesCommands
+        return !losesCommands || commands.count <= deliveredCommands
     }
     func disconnect() { continuation.finish() }
 }
@@ -426,6 +430,16 @@ struct RemotePlaybackControllerTests {
         _ = await controller.connect(FakeSession(), name: "Den")
         #expect(await controller.handOver(video, position: 5))
         #expect(controller.hasTakenOver)
+    }
+
+    @Test("When the same video is loaded twice, the second load decides")
+    func overlappingLoads() async {
+        let controller = makeController()
+        _ = await controller.connect(FakeSession(losesCommands: true, deliveredCommands: 1), name: "Den")
+        controller.load(video)
+        #expect(await !controller.handOver(video, position: 5))
+        #expect(controller.video == nil)
+        #expect(controller.message != nil)
     }
 
     @Test("A session that ends while connecting doesn't count as connected")
