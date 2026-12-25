@@ -19,7 +19,7 @@ extension PlayerView {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
-            .accessibilityIdentifier("player.moreMenu.liveChatRow")
+            .accessibilityIdentifier(AccessibilityID.Player.liveChatRow)
             Divider()
         }
     }

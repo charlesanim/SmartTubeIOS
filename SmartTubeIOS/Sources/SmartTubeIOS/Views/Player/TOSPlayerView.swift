@@ -842,7 +842,7 @@ public struct TOSPlayerView: View {
                 } label: {
                     Label("Live Chat", systemImage: AppSymbol.liveChat)
                 }
-                .accessibilityIdentifier("tosPlayer.moreMenu.liveChatRow")
+                .accessibilityIdentifier(AccessibilityID.TOSPlayer.liveChatRow)
             }
 
             if !vm.chapters.isEmpty {

@@ -23,7 +23,7 @@ struct AccountSettingsSection: View {
                 } label: {
                     LabeledContent("Channel", value: auth.activeChannel?.name ?? "")
                 }
-                .accessibilityIdentifier("settings.channelLink")
+                .accessibilityIdentifier(AccessibilityID.Settings.channelLink)
             }
 
             ForEach(auth.parkedAccounts) { account in
@@ -33,12 +33,14 @@ struct AccountSettingsSection: View {
             Button(auth.isSignedIn || !auth.parkedAccounts.isEmpty ? "Add Account" : "Sign in with Google") {
                 showSignIn = true
             }
-            .accessibilityIdentifier(auth.isSignedIn ? "settings.addAccountButton" : "settings.signInButton")
+            .accessibilityIdentifier(
+                auth.isSignedIn ? AccessibilityID.Settings.addAccountButton : AccessibilityID.Settings.signInButton
+            )
             .sheet(isPresented: $showSignIn) { SignInView() }
 
             if auth.isSignedIn {
                 Button("Sign Out", role: .destructive) { auth.signOut() }
-                    .accessibilityIdentifier("settings.signOutButton")
+                    .accessibilityIdentifier(AccessibilityID.Settings.signOutButton)
             }
         } header: {
             Text("Account")
@@ -62,7 +64,7 @@ struct AccountSettingsSection: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("settings.parkedAccountRow")
+        .accessibilityIdentifier(AccessibilityID.Settings.parkedAccountRow)
         .contextMenu {
             Button("Remove Account", systemImage: "trash", role: .destructive) {
                 auth.removeParkedAccount(id: account.id)

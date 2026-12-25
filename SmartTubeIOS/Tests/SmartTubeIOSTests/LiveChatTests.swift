@@ -38,9 +38,10 @@ struct LiveChatParserTests {
                       "authorPhoto":{"thumbnails":[{"url":"https://a/s"},{"url":"https://a/l"}]},
                       "message":{"runs":[{"text":"hi "},{"emoji":{"emojiId":"😀","shortcuts":[":grin:"]}},
                         {"emoji":{"emojiId":"UC/1","isCustomEmoji":true,"shortcuts":[":wave:"]}}]}}}}},
-                    {"addBannerToLiveChatCommand":{"bannerRenderer":{"liveChatBannerRenderer":{"contents":
+                    {"addBannerToLiveChatCommand":{"bannerRenderer":{"liveChatBannerRenderer":{"actionId":"B1","contents":
                       {"liveChatTextMessageRenderer":{"id":"2","authorName":{"simpleText":"Host"},
                         "message":{"runs":[{"text":"Welcome"}]}}}}}}},
+                    {"removeBannerForLiveChatCommand":{"targetActionId":"B1"}},
                     {"addChatItemAction":{"item":{"liveChatMembershipItemRenderer":{"id":"3"}}}},
                     {"removeChatItemAction":{"targetItemId":"1"}},
                     {"markChatItemsByAuthorAsDeletedAction":{"externalChannelId":"UCbad"}}
@@ -52,7 +53,9 @@ struct LiveChatParserTests {
                     LiveChatMessage(
                         id: "1", author: "Ann", authorChannelId: "UCann",
                         authorAvatarURL: URL(string: "https://a/l"), text: "hi 😀:wave:")),
-                .message(LiveChatMessage(id: "2", author: "Host", authorAvatarURL: nil, text: "Welcome")),
+                .pin(
+                    LiveChatMessage(id: "2", author: "Host", authorAvatarURL: nil, text: "Welcome"), bannerId: "B1"),
+                .unpin(bannerId: "B1"),
                 .removeMessage(id: "1"),
                 .removeMessages(authorChannelId: "UCbad"),
             ])
@@ -90,6 +93,7 @@ private actor ScriptedChat: LiveChatFetching {
     }
     func fetchLiveChat(continuation: String) throws -> LiveChatPage { try pages.removeFirst().get() }
     func recordSleep(_ delay: Duration) { delays.append(delay) }
+    var unusedPages: Int { pages.count }
 }
 
 @MainActor
@@ -242,10 +246,55 @@ struct LiveChatControllerTests {
     @Test("Cancelling stops the polling")
     func cancellation() async {
         let chat = ScriptedChat([.success(page(["1"], next: "b")), .success(page(["2"], next: "c"))])
-        let controller = LiveChatController(api: chat, sleep: { _ in throw CancellationError() })
+        let (waiting, signal) = AsyncStream.makeStream(of: Void.self)
+        let controller = LiveChatController(
+            api: chat,
+            sleep: { _ in
+                signal.yield()
+                // Waits until the task is cancelled.
+                for await _ in AsyncStream<Void>.makeStream().stream {}
+                try Task.checkCancellation()
+            })
         let task = Task { await controller.run(videoId: "v") }
+        for await _ in waiting { break }
+        #expect(controller.messages.map(\.id) == ["1"])
         task.cancel()
         await task.value
-        #expect(!controller.messages.map(\.id).contains("2"))
+        #expect(controller.messages.map(\.id) == ["1"])
+        #expect(await chat.unusedPages == 1)
+    }
+
+    @Test("A pinned message shows even if its ID was seen long ago, until it is unpinned or removed")
+    func pinnedMessage() async {
+        let ids = (0..<250).map(String.init)
+        func events(_ events: LiveChatEvent..., next: String?) -> Result<LiveChatPage, URLError> {
+            .success(LiveChatPage(events: events, continuation: next, pollDelay: nil))
+        }
+        let pin = LiveChatEvent.pin(message("0"), bannerId: "B")
+        let (pinned, _) = await run([.success(page(ids, next: "b")), events(pin, next: nil)])
+        #expect(pinned.pinned?.id == "0")
+        #expect(pinned.messages.count == LiveChatController.maxMessages)
+
+        let (other, _) = await run([events(pin, .unpin(bannerId: "other"), next: nil)])
+        #expect(other.pinned?.id == "0")
+        let (unpinned, _) = await run([events(pin, .unpin(bannerId: "B"), next: nil)])
+        #expect(unpinned.pinned == nil)
+        let (removed, _) = await run([events(pin, .removeMessage(id: "0"), next: nil)])
+        #expect(removed.pinned == nil)
+        let (reconnected, _) = await run([events(pin, next: nil), .success(page(["1"], next: nil))])
+        #expect(reconnected.pinned == nil)
+    }
+
+    @Test("A session with messages resets the delay even if it ends at once; an empty one doesn't")
+    func shortSessions() async {
+        let failure = Result<LiveChatPage, URLError>.failure(URLError(.notConnectedToInternet))
+        let (_, delays) = await run([
+            failure, failure, failure, failure, .success(page([], next: nil)),
+            .success(page(["1"], next: nil)), failure,
+        ])
+        #expect(
+            delays == [
+                .seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(16), .seconds(5), .seconds(1),
+            ])
     }
 }
