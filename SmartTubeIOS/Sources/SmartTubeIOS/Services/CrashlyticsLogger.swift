@@ -18,12 +18,20 @@ public struct CrashlyticsLogger: Sendable {
     public nonisolated(unsafe) static var isEnabled = true
 
     /// Whether the app bundles a usable `GoogleService-Info.plist`. Builds without a Firebase
-    /// project ship none, or an empty placeholder, and `FirebaseApp.configure()` crashes on both.
+    /// project ship none or the placeholder example. `FirebaseApp.configure()` crashes without
+    /// one, and would report to a project that doesn't exist with the other.
     public static var hasFirebaseConfig: Bool {
         guard let url = Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist"),
             let config = NSDictionary(contentsOf: url)
         else { return false }
-        return config["GOOGLE_APP_ID"] is String
+        return isUsableAppID(config["GOOGLE_APP_ID"] as? String)
+    }
+
+    /// Firebase app IDs look like `1:1234567890:ios:321abc456def7890`. The placeholder example
+    /// has that shape too, because Crashlytics' build phase validates it, but its hash is all zeros.
+    static func isUsableAppID(_ appID: String?) -> Bool {
+        guard let match = appID?.wholeMatch(of: /1:\d+:ios:([0-9a-f]+)/) else { return false }
+        return match.1.contains { $0 != "0" }
     }
 
     /// Short identifier (8 hex chars) generated once per app session, independent of

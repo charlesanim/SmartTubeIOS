@@ -30,4 +30,16 @@ struct DirectPlayerDefaultTests {
         vm.isIncognito = true
         #expect(vm.recordsHistory == false)
     }
+
+    @Test(
+        "Firebase is enabled only for a real app ID",
+        arguments: [
+            ("1:1234567890:ios:321abc456def7890", true),
+            ("1:000000000000:ios:0000000000000000", false),
+            ("1:YOUR_SENDER_ID:ios:YOUR_GOOGLE_APP_ID", false),
+            (nil, false),
+        ] as [(String?, Bool)])
+    func firebaseNeedsRealAppID(appID: String?, usable: Bool) {
+        #expect(CrashlyticsLogger.isUsableAppID(appID) == usable)
+    }
 }

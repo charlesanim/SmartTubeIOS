@@ -298,8 +298,9 @@ struct MainTabView: View {
                 // this one error still falls back to it on iOS.
                 if tosState.vm?.playerError == .signInRequired {
                     rootLog.notice("[RootView] TOS sign-in required for videoId=\(video.id) — opening the standard player")
+                    let incognito = tosState.vm?.isIncognito ?? false
                     tosState.markFallback(videoId: video.id)
-                    playerRouter.open(video: video, api: api)
+                    playerRouter.open(video: video, api: api, incognito: incognito)
                     return
                 }
                 rootLog.notice(

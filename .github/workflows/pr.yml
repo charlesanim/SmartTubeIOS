@@ -20,8 +20,8 @@ jobs:
       - name: Placeholder secrets (fork-safe)
         run: |
           cp SmartTubeApp/Config/Secrets.xcconfig.example SmartTubeApp/Config/Secrets.xcconfig
-          # The Xcode project requires this file; without a GOOGLE_APP_ID the app skips Firebase.
-          plutil -create xml1 SmartTubeApp/SmartTubeApp/GoogleService-Info.plist
+          # The Xcode project requires this file. The app recognises the example and skips Firebase.
+          cp SmartTubeApp/SmartTubeApp/GoogleService-Info.plist.example SmartTubeApp/SmartTubeApp/GoogleService-Info.plist
       - name: Cache SPM
         uses: actions/cache@v4
         with:
@@ -58,7 +58,7 @@ jobs:
       - name: Placeholder secrets (fork-safe)
         run: |
           cp SmartTubeApp/Config/Secrets.xcconfig.example SmartTubeApp/Config/Secrets.xcconfig
-          plutil -create xml1 SmartTubeApp/SmartTubeApp/GoogleService-Info.plist
+          cp SmartTubeApp/SmartTubeApp/GoogleService-Info.plist.example SmartTubeApp/SmartTubeApp/GoogleService-Info.plist
       - name: Build for iPhone
         run: >
           xcodebuild build -workspace SmartTube.xcworkspace -scheme SmartTube -configuration Release

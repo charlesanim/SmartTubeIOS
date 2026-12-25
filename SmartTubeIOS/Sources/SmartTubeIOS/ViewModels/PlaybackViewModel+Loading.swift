@@ -65,6 +65,7 @@ extension PlaybackViewModel {
         {
             playerLog.notice("[fix12] same-video re-open — reusing parked AVPlayerItem for \(video.id)")
             isIncognito = incognito
+            if recordsHistory { LocalWatchHistoryStore.shared.record(video) }
             parkedVideoId = nil
             // Cancel the now-useless wkHLS serialExtract started by stop().
             #if canImport(WebKit)
