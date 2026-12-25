@@ -20,6 +20,8 @@ final class LiveChatController {
     }
 
     static let maxMessages = 200
+    /// How many message IDs to remember for skipping repeats. A reconnect replays far fewer.
+    static let maxSeenIds = 1000
     /// Pause before reopening a chat session that ended normally.
     static let reconnectDelay = Duration.seconds(5)
     /// Floor for the server's poll delay, so a missing or zero value can't cause a busy loop.
@@ -30,6 +32,10 @@ final class LiveChatController {
 
     private var videoId: String?
     private var seenIds: Set<String> = []
+    /// `seenIds` from oldest to newest.
+    private var seenOrder: [String] = []
+    /// The last video that `checkAvailability` found a live chat for.
+    private var availableVideoId: String?
 
     private let api: any LiveChatFetching
     private let sleep: @Sendable (Duration) async throws -> Void
@@ -45,12 +51,26 @@ final class LiveChatController {
         self.logError = logError
     }
 
+    func isAvailable(for videoId: String) -> Bool { availableVideoId == videoId }
+
+    /// Finds out whether `videoId` has a live chat, for players that don't know if it's live.
+    func checkAvailability(videoId: String) async {
+        guard !isAvailable(for: videoId) else { return }
+        do {
+            let token = try await api.fetchLiveChatToken(videoId: videoId)
+            if token != nil, !Task.isCancelled { availableVideoId = videoId }
+        } catch {
+            if !Task.isCancelled { logError("live chat check failed: \(String(describing: error))") }
+        }
+    }
+
     /// Polls the chat of `videoId` until the calling task is cancelled or the video has no live chat.
     func run(videoId: String) async {
         if self.videoId != videoId {
             self.videoId = videoId
             messages = []
             seenIds = []
+            seenOrder = []
         }
         state = .connecting
 
@@ -81,7 +101,7 @@ final class LiveChatController {
         while let current = next {
             let page = try await api.fetchLiveChat(continuation: current)
             try Task.checkCancellation()
-            append(page.messages)
+            page.events.forEach(apply)
             next = page.continuation
             guard next != nil else { break }
             connected = true
@@ -92,12 +112,21 @@ final class LiveChatController {
         return connected
     }
 
-    /// Reconnecting replays recent messages, so ones already shown are skipped.
-    private func append(_ new: [LiveChatMessage]) {
-        messages += new.filter { seenIds.insert($0.id).inserted }
-        if messages.count > Self.maxMessages {
-            messages.removeFirst(messages.count - Self.maxMessages)
+    private func apply(_ event: LiveChatEvent) {
+        switch event {
+        case .message(let message): append(message)
+        case .removeMessage(let id): messages.removeAll { $0.id == id }
+        case .removeMessages(let author): messages.removeAll { $0.authorChannelId == author }
         }
+    }
+
+    /// Reconnecting replays recent messages, so ones already shown are skipped.
+    private func append(_ message: LiveChatMessage) {
+        guard seenIds.insert(message.id).inserted else { return }
+        seenOrder.append(message.id)
+        if seenOrder.count > Self.maxSeenIds { seenIds.remove(seenOrder.removeFirst()) }
+        messages.append(message)
+        if messages.count > Self.maxMessages { messages.removeFirst() }
     }
 }
 

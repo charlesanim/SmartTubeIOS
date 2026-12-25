@@ -20,7 +20,7 @@ enum LiveChatParser {
         let next = chat.flatMap(continuation(in:))
         let actions = chat?["actions"] as? [JSON] ?? []
         return LiveChatPage(
-            messages: actions.compactMap(message(from:)),
+            events: actions.compactMap(event(from:)),
             continuation: next?.token,
             pollDelay: next?.timeoutMs.map { .milliseconds($0) }
         )
@@ -38,8 +38,17 @@ enum LiveChatParser {
         return nil
     }
 
-    /// Text messages, including the one pinned in the chat's banner. Other actions
-    /// (memberships, stickers, deletions) have no text renderer and are skipped.
+    private static func event(from action: JSON) -> LiveChatEvent? {
+        let messageRemoval = dict(action, "removeChatItemAction") ?? dict(action, "markChatItemAsDeletedAction")
+        if let id = messageRemoval?["targetItemId"] as? String { return .removeMessage(id: id) }
+        let authorRemoval =
+            dict(action, "removeChatItemByAuthorAction") ?? dict(action, "markChatItemsByAuthorAsDeletedAction")
+        if let id = authorRemoval?["externalChannelId"] as? String { return .removeMessages(authorChannelId: id) }
+        return message(from: action).map(LiveChatEvent.message)
+    }
+
+    /// Text messages, including the one pinned in the chat's banner. Other items
+    /// (memberships, stickers) have no text renderer and are skipped.
     private static func message(from action: JSON) -> LiveChatMessage? {
         let item =
             dict(action, "addChatItemAction", "item")
@@ -55,6 +64,7 @@ enum LiveChatParser {
         return LiveChatMessage(
             id: id,
             author: Self.text(renderer["authorName"]) ?? "",
+            authorChannelId: renderer["authorExternalChannelId"] as? String,
             authorAvatarURL: (photos?.last?["url"] as? String).flatMap(URL.init(string:)),
             text: text
         )

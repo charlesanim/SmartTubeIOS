@@ -810,7 +810,7 @@ public struct TOSPlayerView: View {
             }
             .accessibilityIdentifier("tosPlayer.moreMenu.commentsRow")
 
-            if video.isLive {
+            if vm.liveChat.isAvailable(for: vm.videoId) {
                 Button {
                     showLiveChat = true
                 } label: {
@@ -850,6 +850,7 @@ public struct TOSPlayerView: View {
         .accessibilityIdentifier("tosPlayer.moreButton")
         .accessibilityLabel("More")
         // Swiping to another video replaces `vm` but keeps this view.
+        .task(id: vm.videoId) { await vm.liveChat.checkAvailability(videoId: vm.videoId) }
         .task(id: store.settings.voteCountsEnabled ? vm.videoId : nil) {
             if store.settings.voteCountsEnabled { vm.voteCounts.load(videoId: vm.videoId) }
         }
