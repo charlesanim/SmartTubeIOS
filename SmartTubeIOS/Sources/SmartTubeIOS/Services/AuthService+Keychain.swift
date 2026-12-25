@@ -37,6 +37,9 @@ extension AuthService {
         // view observers (e.g. HomeView.task(id: auth.accessToken)) don't fire
         // API requests with a stale token. scheduleProactiveRefresh() will
         // obtain a fresh token and set accessToken once it succeeds.
+        // Without an expiry, as after an interrupted save, the token can't be trusted either, and
+        // nothing would ever refresh it.
+        if refreshToken != nil, tokenExpiry == nil { tokenExpiry = Date(timeIntervalSince1970: 0) }
         if let expiry = tokenExpiry, expiry <= Date() {
             accessToken = nil
         }

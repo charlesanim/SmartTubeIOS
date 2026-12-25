@@ -79,6 +79,11 @@ final class TOSPlayerViewModel: NSObject, LocalPlayer {
     /// Last time tracking-URL resolution came back empty; gates retries in
     /// `ensureTrackingSession()` so a failure doesn't re-fire on every tick.
     var lastTrackingResolveFailureAt: Date?
+    /// `AuthService.accountSession` as of the last token update.
+    @ObservationIgnored var authAccount = 0
+    /// The like state still has to be looked up for the current account.
+    @ObservationIgnored var needsLikeStatus = false
+    @ObservationIgnored var likeStatusTask: Task<Void, Never>?
     /// Non-nil when the player encounters an error that requires falling back.
     var playerError: TOSPlayerError? = nil
     /// A revision lets repeated requests refresh the native controls' hide timer,

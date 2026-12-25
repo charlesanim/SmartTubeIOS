@@ -1299,7 +1299,7 @@ extension PlaybackViewModel {
     /// SponsorBlock segments (cache miss only), tracking URLs, and neighbour prefetch.
     /// All property assignments happen on @MainActor because PlaybackViewModel is @MainActor.
     func loadAsyncPhase2(video: Video, info: PlayerInfo, input: Phase2Input) async {
-        let (cached, authTrackingTask) = (input.cached, input.authTrackingTask)
+        let (cached, authTrackingTask, authAccount) = (input.cached, input.authTrackingTask, authAccount)
         let currentSession = await VideoPreloadCache.shared.accountSession
         let accountSession = input.accountSession ?? currentSession
         guard !Task.isCancelled else { return }
@@ -1398,7 +1398,7 @@ extension PlaybackViewModel {
             {
                 hasNext = await CurrentQueueStore.shared.videoAt(index: idx + 1) != nil
             }
-            if let status = nextInfo?.likeStatus { likeDislike.setLikeStatus(status) }
+            if authAccount == self.authAccount, let status = nextInfo?.likeStatus { likeDislike.setLikeStatus(status) }
             if let ch = nextInfo?.chapters, !ch.isEmpty {
                 chapters = ch
                 playerLog.notice("[chapters] applied \(ch.count) chapters for \(video.id)")
@@ -1476,7 +1476,7 @@ extension PlaybackViewModel {
         let isSameAccount = await VideoPreloadCache.shared.accountSession == accountSession
         guard !Task.isCancelled else { return }
         // After a switch these URLs would report to the previous account.
-        if isSameAccount { tracker.setTrackingURLs(resolvedTrackingURLs) }
+        if isSameAccount, authAccount == self.authAccount { tracker.setTrackingURLs(resolvedTrackingURLs) }
         playerLog.notice(
             "activeTrackingURLs resolved: \(isSameAccount && resolvedTrackingURLs != nil ? "account-bound" : "none")")
 

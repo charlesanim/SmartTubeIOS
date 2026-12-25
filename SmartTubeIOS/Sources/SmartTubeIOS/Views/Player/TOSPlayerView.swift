@@ -403,8 +403,9 @@ public struct TOSPlayerView: View {
                 // in PlayerView+Lifecycle.swift, never ported to TOS.
                 let accessToken = authService.accessToken
                 let sapisid = authService.sapisid
+                let account = authService.accountSession
                 Task { @MainActor in
-                    await vm.prepareAuthentication(token: accessToken, sapisid: sapisid)
+                    await vm.prepareAuthentication(token: accessToken, sapisid: sapisid, account: account)
                     vm.startIfNeeded()
                 }
                 // The IFrame load is deferred to YouTubeWebPlayerView's window-ready
@@ -494,6 +495,11 @@ public struct TOSPlayerView: View {
                 browseVM.deepLinkedVideo = nil
                 dismiss()
             }
+            // Settings is a window of its own here. On iOS, AppEntry updates the player.
+            .onChange(of: authService.accessToken) { _, token in
+                vm.updateAuthToken(token, account: authService.accountSession)
+            }
+            .onChange(of: authService.sapisid) { _, sapisid in vm.updateSAPISID(sapisid) }
             #endif
             // Restore saved watch position asynchronously.
             // We seek once the player reports .playing or .paused (i.e. after onReady fires)

@@ -105,9 +105,11 @@ extension TOSPlayerViewModel {
         // the true state once the API call lands. A live fetch here would mean pulling
         // in the standard player's much larger nextInfo/related-videos prefetch chain
         // for a cosmetic-only initial-state nicety — out of proportion to this transfer.
-        let videoId = videoId
+        let (videoId, account) = (videoId, authAccount)
         Task {
             let cached = await VideoPreloadCache.shared.consume(videoId: videoId)
+            // It belongs to the previous account. `updateAuthToken` looks up what the new one needs.
+            guard account == self.authAccount else { return }
             // Outer nil = not cached (treat as "no URLs yet"); inner nil = cached "no URLs".
             // `?? nil` flattens PlaybackTrackingURLs?? → PlaybackTrackingURLs? either way.
             if let cachedURLs = cached.trackingURLs ?? nil {

@@ -167,6 +167,36 @@ struct MultipleAccountsTests {
         #expect(store.load().map(\.name) == ["Ben"])
     }
 
+    @Test("A cancelled sign-in doesn't replace the account, even if Google's answer is already here")
+    func ignoresCancelledSignIn() throws {
+        let auth = makeAuth()
+        let url = try #require(URL(string: "https://oauth2.googleapis.com/token"))
+        let answer = Data(#"{"access_token":"new","refresh_token":"new-r","expires_in":3600}"#.utf8)
+        let ok = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+
+        auth.currentDeviceCode = "code"
+        auth.cancelSignIn()
+        #expect(throws: CancellationError.self) {
+            try auth.completeExchange(of: "code", data: answer, response: ok)
+        }
+        #expect(!auth.isSignedIn)
+
+        auth.currentDeviceCode = "code"
+        try auth.completeExchange(of: "code", data: answer, response: ok)
+        #expect(auth.refreshToken == "new-r")
+        auth.signOut()
+    }
+
+    @Test("An account saved without its token's expiry still gets a new token")
+    func refreshesWithoutExpiry() async {
+        let tokens = TokenManager(keychainService: service)
+        await tokens.setToken(access: "a", refresh: "r", expiry: nil, accountName: "Ann", avatarURL: nil)
+        let auth = makeAuth()
+        #expect(auth.accessToken == nil)
+        #expect(auth.tokenExpiry != nil)
+        auth.signOut()
+    }
+
     @Test("Quitting while the active account is being replaced loses neither account")
     func interruptedSwitch() async {
         let ann = ParkedAccount(gaiaId: "1", name: "Ann", avatarURL: nil, pageId: "brand", refreshToken: "refresh-Ann")
@@ -299,11 +329,10 @@ struct AccountSwitchDataTests {
     }
 
     @Test("The cache drops what belongs to the previous account, also when it arrives late")
-    func cacheDropsAccountData() async {
+    func cacheDropsAccountData() async throws {
         let cache = VideoPreloadCache.shared
         let id = "account-switch-\(UUID().uuidString)"
-        let urls = PlaybackTrackingURLs(
-            playbackURL: URL(string: "https://example.com/p")!, watchtimeURL: URL(string: "https://example.com/w")!)
+        let urls = try trackingURLs()
         let info = PlayerInfo(
             video: Video(id: id, title: "T", channelTitle: "C"), formats: [], hlsURL: nil, dashURL: nil,
             captionTracks: [], trackingURLs: urls, endCards: [])
@@ -312,7 +341,7 @@ struct AccountSwitchDataTests {
         await cache.store(trackingURLs: urls, for: id, session: old)
         #expect(await cache.consume(videoId: id).playerInfo != nil)
 
-        await cache.endAccountSession()
+        await cache.endAccountSession(token: nil, sapisid: nil)
         #expect(await cache.consume(videoId: id).playerInfo == nil)
         await cache.store(playerInfo: info, for: id, session: old)
         await cache.store(trackingURLs: urls, for: id, session: old)
@@ -321,25 +350,57 @@ struct AccountSwitchDataTests {
         #expect(cached.trackingURLs == nil)
     }
 
-    private let trackingURLs = PlaybackTrackingURLs(
-        playbackURL: URL(string: "https://www.youtube.com/api/stats/playback?ei=e&vm=v&of=o")!,
-        watchtimeURL: URL(string: "https://www.youtube.com/api/stats/watchtime?ei=e&vm=v&of=o")!)
+    private func trackingURLs() throws -> PlaybackTrackingURLs {
+        PlaybackTrackingURLs(
+            playbackURL: try #require(URL(string: "https://www.youtube.com/api/stats/playback?ei=e&vm=v&of=o")),
+            watchtimeURL: try #require(URL(string: "https://www.youtube.com/api/stats/watchtime?ei=e&vm=v&of=o")))
+    }
+
+    @Test("Ending an account's session doesn't clear credentials that have replaced its own")
+    func keepsNewerCredentials() async {
+        let api = InnerTubeAPI()
+        await api.setAuthToken("ben")
+        await api.setSAPISID("ben")
+        await api.clearCredentials(token: "ann", sapisid: "ann")
+        #expect(await api.authToken == "ben")
+        #expect(await api.hasSAPISID)
+        await api.clearCredentials(token: "ben", sapisid: "ben")
+        #expect(await api.authToken == nil)
+        #expect(await !api.hasSAPISID)
+    }
 
     @Test("An open player stops reporting to the account that was signed out or switched away from")
-    func playerStopsReporting() {
+    func playerStopsReporting() throws {
         let player = PlaybackViewModel(api: InnerTubeAPI())
         player.updateAuthToken("ann")
-        player.tracker.setTrackingURLs(trackingURLs)
+        player.tracker.setTrackingURLs(try trackingURLs())
+        #expect(player.tracker.hasTrackingSession)
+        // The player view repeats this whenever it appears.
+        player.updateAuthToken("ann")
         #expect(player.tracker.hasTrackingSession)
         player.updateAuthToken(nil)
         #expect(!player.tracker.hasTrackingSession)
     }
 
+    @Test("Another account's token resets an open player, also without a signed-out moment in between")
+    func playerFollowsAccount() throws {
+        let player = PlaybackViewModel(api: InnerTubeAPI())
+        player.updateAuthToken("ann", account: 1)
+        player.tracker.setTrackingURLs(try trackingURLs())
+        player.likeDislike.setLikeStatus(.like)
+        player.updateAuthToken("ann-2", account: 1)
+        #expect(player.likeStatus == .like)
+        player.tracker.setTrackingURLs(try trackingURLs())
+        player.updateAuthToken("ben", account: 2)
+        #expect(player.likeStatus == .none)
+        #expect(!player.tracker.hasTrackingSession)
+    }
+
     #if !os(tvOS)
     @Test("So does the embedded player")
-    func embeddedPlayerStopsReporting() {
+    func embeddedPlayerStopsReporting() throws {
         let player = TOSPlayerViewModel(videoId: "v", api: InnerTubeAPI())
-        player.tracker.setTrackingURLs(trackingURLs)
+        player.tracker.setTrackingURLs(try trackingURLs())
         player.lastTrackingResolveFailureAt = Date()
         player.updateAuthToken(nil)
         #expect(!player.tracker.hasTrackingSession)
