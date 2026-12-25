@@ -98,6 +98,9 @@ public final class PlayerStateStore {
     /// between full-screen and mini-player containers via UIView.addSubview.
     let playerHostView: PersistentPlayerHostView
 
+    /// The TV this phone controls, if any. PlayerRouter sends videos there while one is connected.
+    public let remote = RemotePlaybackController()
+
     // MARK: - Init
 
     public init(api: InnerTubeAPI) {

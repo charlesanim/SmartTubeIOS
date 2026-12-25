@@ -239,7 +239,9 @@ struct MainTabView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Reserve vertical space for whichever mini-player is visible so
             // scrollable content is not obscured (only one can be active at a time).
-            if playerState.presentation == .miniPlayer || tosState.presentation == .miniPlayer {
+            if playerState.presentation == .miniPlayer || tosState.presentation == .miniPlayer
+                || playerState.remote.phase != .disconnected
+            {
                 Color.clear.frame(height: 62)
             }
         }
@@ -269,6 +271,13 @@ struct MainTabView: View {
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .animation(.easeInOut(duration: 0.2), value: tosState.presentation)
+            } else if playerState.remote.phase != .disconnected {
+                VStack(spacing: 0) {
+                    TVMiniBar(remote: playerState.remote)
+                    Color.clear
+                    .frame(height: tabBarBottomInset)
+                    .allowsHitTesting(false)
+                }
             }
         }
         .landscapePlayerCover(item: fullScreenBinding, dismissStore: playerState) { video in

@@ -143,6 +143,10 @@ enum AppSymbol {
     static let thumbsUp = "hand.thumbsup"
     static let thumbsDown = "hand.thumbsdown"
     static let liveChat = "message"
+    static let play = "play.fill"
+    static let pause = "pause.fill"
+    static let skipBack10 = "gobackward.10"
+    static let skipForward10 = "goforward.10"
 
     // MARK: - Actions
     static let checkmark = "checkmark"
@@ -171,4 +175,5 @@ enum AppSymbol {
     static let stackLayers = "square.stack"
     static let tvMediabox = "tv.and.mediabox"
     static let tvPlay = "play.tv"
+    static let tv = "tv"
 }

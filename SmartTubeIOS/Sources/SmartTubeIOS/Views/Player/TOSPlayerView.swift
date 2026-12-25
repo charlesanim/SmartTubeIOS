@@ -69,6 +69,10 @@ public struct TOSPlayerView: View {
     /// minimize-to-mini-player like the vm-owned properties above.
     @State private var showCommentsSheet = false
     @State private var showLiveChat = false
+    #if os(iOS)
+    @Environment(PlayerStateStore.self) private var playerState
+    @State private var showTVSheet = false
+    #endif
     /// Drives `chaptersOverlay` (see moreButton's Chapters row) — same rationale as
     /// showCommentsSheet above (#10).
     @State private var showChaptersSheet = false
@@ -466,6 +470,14 @@ public struct TOSPlayerView: View {
                 vm.saveProgress()
                 #endif
             }
+            #if os(iOS)
+            .playOnTVSheet(
+                isPresented: $showTVSheet, remote: playerState.remote,
+                handoff: TVHandoff(
+                    video: tosState.currentVideo ?? video, position: { vm.currentTime }, pausePhone: vm.pause),
+                closePlayer: tosState.stop
+            )
+            #endif
             #if os(macOS)
             // Esc key closes the player. This is the ONLY dismissal path on macOS — every
             // on-screen back/close button tried so far ("X", then a back-chevron)
@@ -794,6 +806,15 @@ public struct TOSPlayerView: View {
                 Label(sleepTimerLabel(vm: vm), systemImage: "moon.zzz")
             }
             .accessibilityIdentifier("tosPlayer.moreMenu.sleepTimerRow")
+
+            #if os(iOS)
+            Button {
+                showTVSheet = true
+            } label: {
+                Label("Play on TV", systemImage: AppSymbol.tv)
+            }
+            .accessibilityIdentifier("tosPlayer.moreMenu.playOnTVRow")
+            #endif
 
             if let url = video.shareURL {
                 ShareLink(item: url) {

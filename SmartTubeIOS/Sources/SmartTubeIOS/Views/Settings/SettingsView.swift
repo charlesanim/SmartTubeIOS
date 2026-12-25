@@ -49,6 +49,7 @@ public struct SettingsView: View {
             #if os(macOS)
             experimentalSection
             #elseif os(iOS)
+            TVSettingsSection()
             embeddedPlayerSection
             #endif
             aboutSection

@@ -40,6 +40,9 @@ public struct PlayerView: View {
     @State var showCommentsSheet = false
     #if !os(tvOS)
     @State var showLiveChat = false
+    #if os(iOS)
+    @State var showTVSheet = false
+    #endif
     #endif
     @State var slideOffset: CGFloat = 0
     @State var isTransitioning = false
@@ -129,6 +132,10 @@ public struct PlayerView: View {
 
     public var body: some View {
         bodyWithLifecycleModifiers
+            #if os(iOS)
+        .playOnTVSheet(
+            isPresented: $showTVSheet, remote: playerState.remote, handoff: tvHandoff, closePlayer: playerState.stop)
+            #endif
     }
 
     // MARK: - Lifecycle + full player body

@@ -190,6 +190,9 @@ extension PlayerView {
             #endif
             moreMenuLikeDislikeRow
             moreMenuVoteCountsRow
+            #if os(iOS)
+            moreMenuTVRow
+            #endif
             moreMenuShareRow
             #if os(tvOS)
             moreMenuSleepTimerRow
