@@ -16,7 +16,7 @@ jobs:
         # may lag or differ. `ls /Applications | grep Xcode` on the runner if this fails.
         run: sudo xcode-select -s /Applications/Xcode_26.6.app
       - name: Install tools
-        run: brew install just swiftlint
+        run: brew install just
       - name: Placeholder secrets (fork-safe)
         run: |
           cp SmartTubeApp/Config/Secrets.xcconfig.example SmartTubeApp/Config/Secrets.xcconfig
@@ -35,7 +35,7 @@ jobs:
           head -1 CLAUDE.md | grep -q '^@AGENTS.md$'
           scripts/check-doc-links.sh          # WS2-T2.1 adds; until then `true`
       - name: Gate
-        run: just ci
+        run: just secrets-check doc-links test-unit
       - name: Build iOS & tvOS
         run: |
           just build
@@ -44,8 +44,24 @@ jobs:
         if: hashFiles('SmartTubeApp/Unit.xctestplan') != ''
         run: xcodebuild test -workspace SmartTube.xcworkspace -scheme SmartTube -testPlan Unit -destination 'platform=iOS Simulator,name=iPhone 17' -onlyUsePackageVersionsFromResolvedFile CODE_SIGNING_ALLOWED=NO -resultBundlePath out/unit.xcresult
       - uses: kishikawakatsumi/xcresulttool@v1
-        if: success() || failure()
+        if: (success() || failure()) && hashFiles('out/unit.xcresult/**') != ''
         with: { path: out/unit.xcresult, show-passed-tests: false }
+
+  # Separate from `gate` so formatting problems don't hide compile and test results.
+  style:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - name: Install tools
+        run: brew install just swiftlint
+      - name: Format check
+        run: just format-check
+      - name: Lint
+        if: success() || failure()
+        run: just lint
 
   # Installable build for sideloading. It is unsigned: sign it with your own Apple ID.
   ipa:
