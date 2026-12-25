@@ -40,8 +40,9 @@ public final class RemotePlaybackController {
     private var loadDate = Date.distantPast
     /// How long reports about the replaced video are taken for late ones.
     private static let lateReportInterval: TimeInterval = 10
-    /// The video that is on its way to the screen, until it was delivered or failed.
-    private var sendingVideoId: String?
+    private var loadCount = 0
+    /// The load, by its number, that is on its way to the screen. The same video can be loaded twice.
+    private var pendingLoad: Int?
     private var session: (any RemotePlaybackSession)?
     private var eventTask: Task<Void, Never>?
     /// Goes up when an attempt to connect starts or a connection ends, which makes older attempts void.
@@ -81,7 +82,7 @@ public final class RemotePlaybackController {
     }
 
     /// Whether the screen has received `video` and is starting or playing it.
-    public var hasTakenOver: Bool { video != nil && sendingVideoId == nil }
+    public var hasTakenOver: Bool { video != nil && pendingLoad == nil }
 
     public var isPlaying: Bool { status?.state == .playing || status?.state == .buffering }
 
@@ -202,7 +203,7 @@ public final class RemotePlaybackController {
         youTubeAppConnection = nil
         failedVideo = nil
         awaitsLoadedVideo = false
-        sendingVideoId = nil
+        pendingLoad = nil
         eventTask?.cancel()
         eventTask = nil
         session = nil
@@ -268,7 +269,8 @@ public final class RemotePlaybackController {
         message = nil
         awaitsLoadedVideo = true
         loadDate = Date()
-        sendingVideoId = video.id
+        loadCount += 1
+        pendingLoad = loadCount
         set(RemoteStatus(videoId: video.id, state: .buffering, position: position, duration: video.duration))
         send(.load(videoId: video.id, position: position))
     }
@@ -287,9 +289,9 @@ public final class RemotePlaybackController {
         return hasTakenOver && self.video?.id == video.id
     }
 
-    private func finishSending(_ videoId: String, isDelivered: Bool) {
-        guard videoId == sendingVideoId else { return }
-        sendingVideoId = nil
+    private func finishLoad(_ load: Int, of videoId: String, isDelivered: Bool) {
+        guard load == pendingLoad else { return }
+        pendingLoad = nil
         if !isDelivered { handleLoadFailure(videoId) }
     }
 
@@ -299,7 +301,7 @@ public final class RemotePlaybackController {
         // Playback can also fail halfway.
         startPosition = position()
         awaitsLoadedVideo = false
-        sendingVideoId = nil
+        pendingLoad = nil
         let (title, screen) = (video?.title ?? "", screenName ?? "")
         if youTubeAppConnection == nil {
             message = "Couldn't send “\(title)” to \(screen)."
@@ -336,11 +338,12 @@ public final class RemotePlaybackController {
     private func send(_ command: RemoteCommand) {
         guard let session else { return }
         let previous = lastSend
+        let load = loadCount
         lastSend = Task {
             await previous?.value
             let isDelivered = await session.send(command)
             if case .load(let videoId, _) = command, self.session === session {
-                finishSending(videoId, isDelivered: isDelivered)
+                finishLoad(load, of: videoId, isDelivered: isDelivered)
             }
         }
     }
