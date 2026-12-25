@@ -28,7 +28,7 @@ struct TVRemoteView: View {
             Form {
                 if let message = remote.message {
                     Label(message, systemImage: AppSymbol.warning)
-                        .accessibilityIdentifier("tvRemote.message")
+                        .accessibilityIdentifier(AccessibilityID.TVRemote.message)
                 }
                 switch remote.phase {
                 case .disconnected:
@@ -43,7 +43,7 @@ struct TVRemoteView: View {
                 case .connected(let name):
                     if let handoff, remote.video?.id != handoff.video.id {
                         Button("Play “\(handoff.video.title)” on \(name)") { send(handoff) }
-                            .accessibilityIdentifier("tvRemote.handOffButton")
+                            .accessibilityIdentifier(AccessibilityID.TVRemote.handOffButton)
                     }
                     TVControlsSections(remote: remote, screenName: name)
                 }
@@ -53,7 +53,7 @@ struct TVRemoteView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .accessibilityIdentifier("tvRemote.doneButton")
+                        .accessibilityIdentifier(AccessibilityID.TVRemote.doneButton)
                 }
             }
         }
@@ -95,7 +95,7 @@ private struct TVPickerSections: View {
                     } label: {
                         Label(tv.name, systemImage: AppSymbol.tv)
                     }
-                    .accessibilityIdentifier("tvRemote.tv.\(tv.name)")
+                    .accessibilityIdentifier(AccessibilityID.TVRemote.tv(named: tv.name))
                 }
                 .onDelete { offsets in
                     offsets.map { remote.pairedTVs[$0] }.forEach(remote.forget)
@@ -106,7 +106,7 @@ private struct TVPickerSections: View {
             TextField("TV code", text: $code)
                 .keyboardType(.numberPad)
                 .textContentType(.oneTimeCode)
-                .accessibilityIdentifier("tvRemote.codeField")
+                .accessibilityIdentifier(AccessibilityID.TVRemote.codeField)
             Button {
                 link()
             } label: {
@@ -119,7 +119,7 @@ private struct TVPickerSections: View {
                 }
             }
             .disabled(isLinking || !code.contains(where: \.isNumber))
-            .accessibilityIdentifier("tvRemote.linkButton")
+            .accessibilityIdentifier(AccessibilityID.TVRemote.linkButton)
         } header: {
             Text("Link a TV")
         } footer: {
@@ -184,12 +184,12 @@ private struct TVControlsSections: View {
                     }
                 )
                 .accessibilityLabel("Volume")
-                .accessibilityIdentifier("tvRemote.volumeSlider")
+                .accessibilityIdentifier(AccessibilityID.TVRemote.volumeSlider)
             }
         }
         Section {
             Button("Stop and Disconnect", role: .destructive) { remote.disconnect() }
-                .accessibilityIdentifier("tvRemote.disconnectButton")
+                .accessibilityIdentifier(AccessibilityID.TVRemote.disconnectButton)
         }
     }
 
@@ -206,7 +206,7 @@ private struct TVControlsSections: View {
                 )
                 .accessibilityLabel("Position")
                 .accessibilityValue(formatDuration(position))
-                .accessibilityIdentifier("tvRemote.positionSlider")
+                .accessibilityIdentifier(AccessibilityID.TVRemote.positionSlider)
                 HStack {
                     Text(formatDuration(position))
                     Spacer()
@@ -257,7 +257,7 @@ private struct TVPlayPauseButton: View {
             Image(systemName: remote.isPlaying ? AppSymbol.pause : AppSymbol.play)
         }
         .accessibilityLabel(remote.isPlaying ? "Pause" : "Play")
-        .accessibilityIdentifier("tvRemote.playPauseButton")
+        .accessibilityIdentifier(AccessibilityID.TVRemote.playPauseButton)
     }
 }
 
@@ -289,7 +289,7 @@ struct TVMiniBar: View {
                 }
                 .contentShape(Rectangle())
             }
-            .accessibilityIdentifier("tvMiniBar.openButton")
+            .accessibilityIdentifier(AccessibilityID.TVRemote.miniBarButton)
             if remote.status?.videoId != nil {
                 TVPlayPauseButton(remote: remote)
                     .font(.system(size: 18))
@@ -314,7 +314,7 @@ struct TVSettingsSection: View {
     var body: some View {
         Section {
             Button("Play on TV") { showTVs = true }
-                .accessibilityIdentifier("settings.playOnTVButton")
+                .accessibilityIdentifier(AccessibilityID.Settings.playOnTVButton)
                 .sheet(isPresented: $showTVs) { TVRemoteView() }
         } footer: {
             Text("Link a TV with its code and use this app as the remote.")

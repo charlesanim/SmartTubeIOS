@@ -815,7 +815,7 @@ public struct TOSPlayerView: View {
                 } label: {
                     Label("Play on TV", systemImage: AppSymbol.tv)
                 }
-                .accessibilityIdentifier("tosPlayer.moreMenu.playOnTVRow")
+                .accessibilityIdentifier(AccessibilityID.TOSPlayer.playOnTVRow)
             }
             #endif
 
