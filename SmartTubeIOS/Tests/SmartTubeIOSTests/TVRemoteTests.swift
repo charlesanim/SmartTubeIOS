@@ -65,6 +65,14 @@ struct LoungeProtocolTests {
                 + "&loungeIdToken=t%2F%2B")
     }
 
+    @Test("Errors in public logs don't contain addresses, which hold tokens")
+    func logDescription() {
+        let url = URL(string: "https://a/?loungeIdToken=x")
+        let error = URLError(.timedOut, userInfo: [NSURLErrorFailingURLErrorKey: url as Any])
+        #expect(error.logDescription == "URLError -1001")
+        #expect(LoungeError.http(404).logDescription == "http(404)")
+    }
+
     @Test("Accepts codes with spaces and dashes")
     func normalizesCode() {
         #expect(LoungeRequest.normalized(code: " 123 456-789\u{a0}012 ") == "123456789012")
@@ -331,7 +339,8 @@ struct RemotePlaybackControllerTests {
         await waitUntil { controller.volume == 7 }
         #expect(controller.video == video)
 
-        session.continuation.yield(.status(RemoteStatus(videoId: "v", state: .playing, position: 1, duration: nil)))
+        // The TV has it now. Buffering again doesn't mean that another load is on its way.
+        session.continuation.yield(.status(RemoteStatus(videoId: "v", state: .buffering, position: 1, duration: nil)))
         session.continuation.yield(.nothingPlaying)
         await waitUntil { controller.status == nil }
         #expect(controller.video == nil)

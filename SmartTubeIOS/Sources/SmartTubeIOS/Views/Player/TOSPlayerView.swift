@@ -808,8 +808,8 @@ public struct TOSPlayerView: View {
             .accessibilityIdentifier("tosPlayer.moreMenu.sleepTimerRow")
 
             #if os(iOS)
-            // The TV would add an incognito video to its own watch history.
-            if !vm.isIncognito {
+            // The TV would add an incognito video to its own watch history. Shorts stay on the phone.
+            if !vm.isIncognito, !(tosState.currentVideo ?? video).isShort {
                 Button {
                     showTVSheet = true
                 } label: {

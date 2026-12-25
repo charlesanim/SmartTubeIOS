@@ -191,8 +191,8 @@ extension PlayerView {
             moreMenuLikeDislikeRow
             moreMenuVoteCountsRow
             #if os(iOS)
-            // The TV would add an incognito video to its own watch history.
-            if !vm.isIncognito { moreMenuTVRow }
+            // The TV would add an incognito video to its own watch history. Shorts stay on the phone.
+            if !vm.isIncognito, !tvHandoff.video.isShort { moreMenuTVRow }
             #endif
             moreMenuShareRow
             #if os(tvOS)
