@@ -185,6 +185,7 @@ public final class PlaybackViewModel {
     public var isLandscape: Bool = false
     let likeDislike: LikeDislikeController
     let comments: CommentsController
+    let voteCounts: VoteCountsController
     public var likeStatus: LikeStatus { likeDislike.likeStatus }
     public func like() { likeDislike.like(videoId: currentVideo?.id) }
     public func dislike() { likeDislike.dislike(videoId: currentVideo?.id) }
@@ -467,6 +468,9 @@ public final class PlaybackViewModel {
             logError: { msg in playerLog.error("[likeDislike] \(msg)") }
         )
         self.comments = CommentsController(api: api)
+        self.voteCounts = VoteCountsController(
+            logError: { msg in playerLog.error("[voteCounts] \(msg)") }
+        )
 
         player.allowsExternalPlayback = true
         #if canImport(UIKit)

@@ -182,6 +182,7 @@ extension PlayerView {
             moreMenuQualityRow
             #endif
             moreMenuLikeDislikeRow
+            moreMenuVoteCountsRow
             moreMenuShareRow
             #if os(tvOS)
             moreMenuSleepTimerRow
@@ -195,6 +196,9 @@ extension PlayerView {
             moreMenuCommentsRow
             moreMenuStatsForNerdsRow
             moreMenuCancelRow
+        }
+        .task(id: currentVideo.id) {
+            if store.settings.voteCountsEnabled { vm.voteCounts.load(videoId: currentVideo.id) }
         }
         .frame(maxWidth: .infinity)
         .font(.subheadline)
@@ -412,57 +416,6 @@ extension PlayerView {
         #else
         vm.availableAudioTracks.count > 1 && !vm.controlsVisible
         #endif
-    }
-
-    @ViewBuilder private var moreMenuLikeDislikeRow: some View {
-        if authService.isSignedIn {
-            HStack(spacing: 0) {
-                Button {
-                    vm.like()
-                    showMoreMenu = false
-                } label: {
-                    Label(
-                        vm.likeStatus == .like ? "Liked" : "Like",
-                        systemImage: vm.likeStatus == .like
-                            ? "\(AppSymbol.thumbsUp).fill" : AppSymbol.thumbsUp
-                    )
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .foregroundStyle(vm.likeStatus == .like ? Color.accentColor : .primary)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("player.moreMenu.likeRow")
-                #if os(tvOS)
-                .background(moreMenuFocusedRow == .like ? Color.gray.opacity(0.35) : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .focused($moreMenuFocusedRow, equals: .like)
-                #endif
-                Divider().frame(height: 44)
-                Button {
-                    vm.dislike()
-                    showMoreMenu = false
-                } label: {
-                    Label(
-                        vm.likeStatus == .dislike ? "Disliked" : "Dislike",
-                        systemImage: vm.likeStatus == .dislike
-                            ? "\(AppSymbol.thumbsDown).fill" : AppSymbol.thumbsDown
-                    )
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .foregroundStyle(vm.likeStatus == .dislike ? Color.accentColor : .primary)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("player.moreMenu.dislikeRow")
-                #if os(tvOS)
-                .background(moreMenuFocusedRow == .dislike ? Color.gray.opacity(0.35) : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .focused($moreMenuFocusedRow, equals: .dislike)
-                #endif
-            }
-            Divider()
-        }
     }
 
     @ViewBuilder private var moreMenuShareRow: some View {

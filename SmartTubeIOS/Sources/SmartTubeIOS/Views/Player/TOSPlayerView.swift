@@ -731,13 +731,18 @@ public struct TOSPlayerView: View {
     //                     pure InnerTubeAPI fetch, rendered via the shared
     //                     CommentRowView (PlayerView+AuxViews.swift).
     private func moreButton(vm: TOSPlayerViewModel) -> some View {
-        Menu {
+        let votes = store.settings.voteCountsEnabled ? vm.voteCounts.counts(for: vm.videoId) : nil
+        return Menu {
+            if let votes, !authService.isSignedIn {
+                Text(votes.summary)
+            }
+
             if authService.isSignedIn {
                 Button {
                     vm.like()
                 } label: {
                     Label(
-                        vm.likeStatus == .like ? "Liked" : "Like",
+                        voteLabel(vm.likeStatus == .like ? "Liked" : "Like", count: votes?.likesText),
                         systemImage: vm.likeStatus == .like ? "hand.thumbsup.fill" : "hand.thumbsup")
                 }
                 .accessibilityIdentifier("tosPlayer.moreMenu.likeRow")
@@ -746,7 +751,7 @@ public struct TOSPlayerView: View {
                     vm.dislike()
                 } label: {
                     Label(
-                        vm.likeStatus == .dislike ? "Disliked" : "Dislike",
+                        voteLabel(vm.likeStatus == .dislike ? "Disliked" : "Dislike", count: votes?.dislikesText),
                         systemImage: vm.likeStatus == .dislike ? "hand.thumbsdown.fill" : "hand.thumbsdown")
                 }
                 .accessibilityIdentifier("tosPlayer.moreMenu.dislikeRow")
@@ -794,6 +799,8 @@ public struct TOSPlayerView: View {
                 Label("Comments", systemImage: "bubble.left.and.bubble.right")
             }
             .accessibilityIdentifier("tosPlayer.moreMenu.commentsRow")
+            // Runs each time the menu opens, so counts that failed to load get another chance.
+            .onAppear { loadVoteCounts(vm: vm) }
 
             if !vm.chapters.isEmpty {
                 Button {
@@ -825,6 +832,18 @@ public struct TOSPlayerView: View {
         .fixedSize()
         .accessibilityIdentifier("tosPlayer.moreButton")
         .accessibilityLabel("More")
+        // Swiping to another video replaces `vm` but keeps this view.
+        .task(id: store.settings.voteCountsEnabled ? vm.videoId : nil) {
+            loadVoteCounts(vm: vm)
+        }
+    }
+
+    private func loadVoteCounts(vm: TOSPlayerViewModel) {
+        if store.settings.voteCountsEnabled { vm.voteCounts.load(videoId: vm.videoId) }
+    }
+
+    private func voteLabel(_ title: String, count: String?) -> String {
+        count.map { "\(title) (\($0))" } ?? title
     }
 
     private func sleepTimerLabel(vm: TOSPlayerViewModel) -> String {

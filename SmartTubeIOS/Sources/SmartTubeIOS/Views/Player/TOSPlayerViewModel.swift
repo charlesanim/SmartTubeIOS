@@ -126,6 +126,7 @@ final class TOSPlayerViewModel: NSObject {
     // PlaybackViewModel — see TOSPlayerViewModel+Comments.swift for loadComments().
 
     let comments: CommentsController
+    let voteCounts: VoteCountsController
 
     // MARK: - Navigation (swipe left/right)
     //
@@ -295,6 +296,9 @@ final class TOSPlayerViewModel: NSObject {
         self.comments = CommentsController(
             api: api,
             logError: { msg in tosLog.error("[comments] \(msg)") }
+        )
+        self.voteCounts = VoteCountsController(
+            logError: { msg in tosLog.error("[voteCounts] \(msg)") }
         )
 
         let config = WKWebViewConfiguration()
