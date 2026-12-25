@@ -426,7 +426,7 @@ public struct SettingsView: View {
         @Bindable var store = store
         return Section {
             Toggle("Show Dislike Counts", isOn: $store.settings.voteCountsEnabled)
-                .accessibilityIdentifier("settings.voteCountsToggle")
+                .accessibilityIdentifier(AccessibilityID.Settings.voteCountsToggle)
         } header: {
             Text("Return YouTube Dislike")
         } footer: {
