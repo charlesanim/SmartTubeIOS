@@ -442,6 +442,11 @@ public final class PlaybackViewModel {
     public var settings: AppSettings
     var hasAuthToken: Bool = false
     var currentAuthToken: String? = nil
+    /// `AuthService.accountSession` as of the last `updateAuthToken`.
+    @ObservationIgnored var authAccount = 0
+    /// The open video still has to be looked up with the new token.
+    @ObservationIgnored var needsAccountState = false
+    @ObservationIgnored var accountStateTask: Task<Void, Never>?
 
     public init(
         api: InnerTubeAPI = InnerTubeAPI(),

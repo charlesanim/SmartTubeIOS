@@ -19,6 +19,9 @@ final class LikeDislikeController {
 
     private(set) var likeStatus: LikeStatus = .none
 
+    /// Goes up when the state is set from outside, after which an older request must not roll it back.
+    @ObservationIgnored private var generation = 0
+
     private let api: InnerTubeAPI
     private let logError: (String) -> Void
 
@@ -29,14 +32,19 @@ final class LikeDislikeController {
 
     /// Seeds `likeStatus` from a previously-fetched `nextInfo` without making an API call.
     func setLikeStatus(_ status: LikeStatus) {
+        generation += 1
         likeStatus = status
+    }
+
+    private func rollBack(to status: LikeStatus, generation: Int) {
+        if generation == self.generation { likeStatus = status }
     }
 
     /// Toggles the like state for `videoId` (optimistic update; rolls back on failure).
     /// No-op if `videoId` is nil.
     func like(videoId: String?) {
         guard let videoId else { return }
-        let prev = likeStatus
+        let (prev, generation) = (likeStatus, generation)
         likeStatus = prev == .like ? .none : .like
         Task {
             do {
@@ -46,7 +54,7 @@ final class LikeDislikeController {
                     try await api.like(videoId: videoId)
                 }
             } catch {
-                self.likeStatus = prev
+                rollBack(to: prev, generation: generation)
                 logError("like failed: \(String(describing: error))")
             }
         }
@@ -56,7 +64,7 @@ final class LikeDislikeController {
     /// No-op if `videoId` is nil.
     func dislike(videoId: String?) {
         guard let videoId else { return }
-        let prev = likeStatus
+        let (prev, generation) = (likeStatus, generation)
         likeStatus = prev == .dislike ? .none : .dislike
         Task {
             do {
@@ -66,7 +74,7 @@ final class LikeDislikeController {
                     try await api.dislike(videoId: videoId)
                 }
             } catch {
-                self.likeStatus = prev
+                rollBack(to: prev, generation: generation)
                 logError("dislike failed: \(String(describing: error))")
             }
         }

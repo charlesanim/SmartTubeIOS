@@ -79,8 +79,9 @@ extension AuthService {
         }
         if let newId { parkedAccounts.removeAll { $0.gaiaId == newId } }
 
+        let (oldToken, oldSapisid) = (accessToken, sapisid)
         clearActiveAccount()
-        if !isSameAccount { endAccountSession() }
+        if !isSameAccount { endAccountSession(token: oldToken, sapisid: oldSapisid) }
         gaiaId = newId
         refreshToken = known?.refreshToken
         accountName = known?.name
@@ -137,6 +138,8 @@ extension AuthService {
             accountAvatarURL = accountAvatarURL ?? copy.avatarURL
             if activePageId == nil { restorePageId(copy.pageId) }
         }
+        // Its profile and cookies may be missing too.
+        if accessToken == nil { needsAccountSetup = true }
         commitAccount()
     }
 
@@ -150,11 +153,11 @@ extension AuthService {
     }
 
     /// Drops what the app remembers for the account that is no longer active.
-    func endAccountSession() {
+    func endAccountSession(token: String?, sapisid: String?) {
         accountSession += 1
         WatchLaterMembershipStore.shared.reset()
         Self.deleteGoogleSessionCookies()
-        Task { await VideoPreloadCache.shared.endAccountSession() }
+        Task { await VideoPreloadCache.shared.endAccountSession(token: token, sapisid: sapisid) }
     }
 
     /// Reads the numeric account ID (`sub`) from an OpenID Connect ID token. The token comes

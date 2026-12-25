@@ -169,11 +169,17 @@ public actor VideoPreloadCache {
 
     /// Goes up whenever another account, or none, becomes active.
     public private(set) var accountSession = 0
+    /// The new account's token hasn't arrived yet, so anything stored until then was requested without it.
+    private var awaitsAccountToken = false
 
     /// Forward the current auth token so prefetch requests can make authenticated calls.
     /// Call this from PlaybackViewModel.updateAuthToken and at app launch.
     public func setAuthToken(_ token: String?) async {
         cacheLog.notice("[auth] setAuthToken: \(token != nil ? "present" : "nil", privacy: .public)")
+        if token != nil, awaitsAccountToken {
+            awaitsAccountToken = false
+            evictAuthSensitiveData()
+        }
         await api.setAuthToken(token)
     }
 
@@ -420,12 +426,16 @@ public actor VideoPreloadCache {
     }
 
     /// Fetches `videoId`'s next info and caches it. An answer for an account that is no longer
-    /// active is dropped and requested once more.
+    /// active is dropped and requested once more. So is one that `api` got with another token than
+    /// this cache has: after a switch, the new token reaches them at different moments.
     public func fetchNextInfo(videoId: String, using api: InnerTubeAPI) async -> NextInfo? {
         for _ in 0..<2 {
             let session = accountSession
+            let token = await self.api.authToken
+            let hasSameToken = await api.authToken == token
             guard let fresh = try? await api.fetchNextInfo(videoId: videoId) else { return nil }
-            guard session == accountSession else { continue }
+            let keptToken = await api.authToken == token
+            guard hasSameToken, keptToken, session == accountSession else { continue }
             store(nextInfo: fresh, for: videoId)
             return fresh
         }
@@ -514,17 +524,18 @@ public actor VideoPreloadCache {
     // MARK: - Public: auth invalidation
 
     /// Call when another account, or none, becomes active. Requests already under way for the
-    /// old one can no longer store their results.
-    public func endAccountSession() async {
+    /// old one can no longer store their results. Pass its credentials: the new account's may have
+    /// arrived already, and those stay.
+    public func endAccountSession(token: String?, sapisid: String?) async {
         accountSession += 1
+        awaitsAccountToken = true
         evictAuthSensitiveData()
         // Queued requests carry the old token, and running ones fetch the old account's data.
         prefetchQueue.removeAll()
         prefetchTasks.values.forEach { $0.cancel() }
         prefetchTasks.removeAll()
         inFlightPlayerFetches.removeAll()
-        await api.setAuthToken(nil)
-        await api.setSAPISID(nil)
+        await api.clearCredentials(token: token, sapisid: sapisid)
     }
 
     /// Call on sign-out: tracking URLs, also those in player responses, and like-status in

@@ -333,6 +333,12 @@ public actor InnerTubeAPI {
         self.sapisid = value
     }
 
+    /// Forgets these credentials, but not newer ones that have replaced them.
+    func clearCredentials(token: String?, sapisid: String?) {
+        if token == authToken { setAuthToken(nil) }
+        if sapisid == self.sapisid { setSAPISID(nil) }
+    }
+
     /// Returns whether the SAPISID cookie is currently set.
     /// Used by callers in other modules to avoid redundant recovery attempts.
     public var hasSAPISID: Bool { sapisid != nil }
