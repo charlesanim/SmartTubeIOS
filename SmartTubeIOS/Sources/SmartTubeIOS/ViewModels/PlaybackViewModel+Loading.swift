@@ -295,7 +295,11 @@ extension PlaybackViewModel {
         if recordsHistory, duration > 0 {
             let pos = self.currentTime
             let dur = self.duration
+            let videoId = self.tracker.videoId
             Task {
+                // Another video, possibly incognito, may have loaded before this runs. load()
+                // already flushed this one, so writing now would credit the wrong video.
+                guard self.tracker.videoId == videoId, self.recordsHistory else { return }
                 await self.tracker.checkpoint(position: pos, duration: dur)
                 playerLog.notice("Saved position \(Int(pos))s for suspend")
             }
@@ -1183,7 +1187,11 @@ extension PlaybackViewModel {
         if recordsHistory, duration > 0 {
             let pos = self.currentTime
             let dur = self.duration
+            let videoId = self.tracker.videoId
             Task {
+                // Another video, possibly incognito, may have loaded before this runs. load()
+                // already flushed this one, so writing now would credit the wrong video.
+                guard self.tracker.videoId == videoId, self.recordsHistory else { return }
                 await self.tracker.checkpoint(position: pos, duration: dur)
                 playerLog.notice("Saved position \(Int(pos))s for stop")
             }
