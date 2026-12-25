@@ -17,6 +17,10 @@ final class CommentsController {
     private(set) var comments: [Comment] = []
     private(set) var isLoading = false
 
+    /// The video `comments` belongs to. The standard player keeps one controller across videos.
+    private var loadedVideoId: String?
+    @ObservationIgnored private(set) var loadTask: Task<Void, Never>?
+
     private let api: InnerTubeAPI
     private let logError: (String) -> Void
 
@@ -27,12 +31,21 @@ final class CommentsController {
 
     /// Fetches top-level comments for `videoId`. No-op if already loaded or in flight.
     func load(videoId: String) {
+        if loadedVideoId != videoId {
+            loadTask?.cancel()
+            comments = []
+            isLoading = false
+            loadedVideoId = videoId
+        }
         guard comments.isEmpty, !isLoading else { return }
         isLoading = true
-        Task {
+        loadTask = Task {
             do {
-                comments = try await api.fetchComments(videoId: videoId)
+                let fetched = try await api.fetchComments(videoId: videoId)
+                guard loadedVideoId == videoId else { return }
+                comments = fetched
             } catch {
+                guard loadedVideoId == videoId else { return }
                 logError("fetchComments failed: \(String(describing: error))")
             }
             isLoading = false
