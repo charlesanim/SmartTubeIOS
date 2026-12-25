@@ -815,7 +815,7 @@ public struct TOSPlayerView: View {
                 } label: {
                     Label("Play on TV", systemImage: AppSymbol.tv)
                 }
-                .accessibilityIdentifier("tosPlayer.moreMenu.playOnTVRow")
+                .accessibilityIdentifier(AccessibilityID.TOSPlayer.playOnTVRow)
             }
             #endif
 
@@ -842,7 +842,7 @@ public struct TOSPlayerView: View {
                 } label: {
                     Label("Live Chat", systemImage: AppSymbol.liveChat)
                 }
-                .accessibilityIdentifier("tosPlayer.moreMenu.liveChatRow")
+                .accessibilityIdentifier(AccessibilityID.TOSPlayer.liveChatRow)
             }
 
             if !vm.chapters.isEmpty {

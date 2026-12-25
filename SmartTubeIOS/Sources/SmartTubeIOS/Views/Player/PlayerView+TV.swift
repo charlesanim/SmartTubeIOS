@@ -19,7 +19,7 @@ extension PlayerView {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
-            .accessibilityIdentifier("player.moreMenu.playOnTVRow")
+            .accessibilityIdentifier(AccessibilityID.Player.playOnTVRow)
             Divider()
         }
     }

@@ -83,6 +83,14 @@ public final class PlaylistViewModel {
         }
     }
 
+    /// Drops the videos, for when another account becomes active. Call `load` once it has its token.
+    public func accountDidChange() {
+        fetchTask?.cancel()
+        videos = []
+        nextPageToken = nil
+        error = nil
+    }
+
     public func loadMoreIfNeeded(lastVideo: Video) {
         guard let last = videos.last, last.id == lastVideo.id,
             nextPageToken != nil, !isLoading

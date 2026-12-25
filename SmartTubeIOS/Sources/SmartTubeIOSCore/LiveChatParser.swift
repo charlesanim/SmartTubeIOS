@@ -44,16 +44,19 @@ enum LiveChatParser {
         let authorRemoval =
             dict(action, "removeChatItemByAuthorAction") ?? dict(action, "markChatItemsByAuthorAsDeletedAction")
         if let id = authorRemoval?["externalChannelId"] as? String { return .removeMessages(authorChannelId: id) }
-        return message(from: action).map(LiveChatEvent.message)
+        if let removal = dict(action, "removeBannerForLiveChatCommand") {
+            return .unpin(bannerId: removal["targetActionId"] as? String)
+        }
+        if let banner = dict(action, "addBannerToLiveChatCommand", "bannerRenderer", "liveChatBannerRenderer") {
+            return message(from: dict(banner, "contents")).map {
+                .pin($0, bannerId: banner["actionId"] as? String)
+            }
+        }
+        return message(from: dict(action, "addChatItemAction", "item")).map(LiveChatEvent.message)
     }
 
-    /// Text messages, including the one pinned in the chat's banner. Other items
-    /// (memberships, stickers) have no text renderer and are skipped.
-    private static func message(from action: JSON) -> LiveChatMessage? {
-        let item =
-            dict(action, "addChatItemAction", "item")
-            ?? dict(
-                action, "addBannerToLiveChatCommand", "bannerRenderer", "liveChatBannerRenderer", "contents")
+    /// Text messages. Other items (memberships, stickers) have no text renderer and are skipped.
+    private static func message(from item: JSON?) -> LiveChatMessage? {
         guard
             let renderer = dict(item, "liveChatTextMessageRenderer")
                 ?? dict(item, "liveChatPaidMessageRenderer"),

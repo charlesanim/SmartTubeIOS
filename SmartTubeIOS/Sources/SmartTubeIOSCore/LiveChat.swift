@@ -25,6 +25,9 @@ public enum LiveChatEvent: Sendable, Equatable {
     case removeMessage(id: String)
     /// A banned or timed-out viewer loses all their messages.
     case removeMessages(authorChannelId: String)
+    /// Replaces the pinned message.
+    case pin(LiveChatMessage, bannerId: String?)
+    case unpin(bannerId: String?)
 }
 
 /// The result of one live-chat poll.

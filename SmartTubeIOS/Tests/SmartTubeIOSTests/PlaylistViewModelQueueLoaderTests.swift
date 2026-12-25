@@ -72,6 +72,22 @@ struct PlaylistViewModelQueueLoaderTests {
         #expect(vm.videos.isEmpty)
     }
 
+    @Test("Another account's videos replace the previous one's in an open playlist")
+    func accountChange() async {
+        let api = MockInnerTubeAPI()
+        let vm = PlaylistViewModel(api: api, queueLoader: MockQueueLoader(stubbedVideos: nil, expectedPlaylistId: ""))
+        api.playlistVideosResult = VideoGroup(title: "", videos: [makeVideo(id: "ann")])
+        vm.load(playlistId: "WL")
+        while vm.videos.isEmpty { await Task.yield() }
+
+        vm.accountDidChange()
+        #expect(vm.videos.isEmpty)
+        api.playlistVideosResult = VideoGroup(title: "", videos: [makeVideo(id: "ben")])
+        vm.load(playlistId: "WL")
+        while vm.videos.isEmpty { await Task.yield() }
+        #expect(vm.videos.map(\.id) == ["ben"])
+    }
+
     @Test("CurrentQueuePlaylistLoader returns nil for non-queue playlist ID")
     func currentQueueLoaderRejectsNonQueueId() async {
         let loader = CurrentQueuePlaylistLoader()

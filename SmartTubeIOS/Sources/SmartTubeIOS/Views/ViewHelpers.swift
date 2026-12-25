@@ -151,6 +151,7 @@ enum AppSymbol {
     // MARK: - Actions
     static let checkmark = "checkmark"
     static let xmark = "xmark"
+    static let pin = "pin.fill"
     static let xmarkCircle = "xmark.circle.fill"
     static let moreCircle = "ellipsis.circle"
     static let share = "square.and.arrow.up"
