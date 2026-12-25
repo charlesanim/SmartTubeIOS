@@ -237,13 +237,11 @@ struct MainTabView: View {
         // mini player. Uses a transparent placeholder rather than the real MiniPlayerView
         // to avoid duplicating the PersistentPlayerHostView UIKit layer across tabs.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            // Reserve vertical space for whichever mini-player is visible so
-            // scrollable content is not obscured (only one can be active at a time).
-            if playerState.presentation == .miniPlayer || tosState.presentation == .miniPlayer
-                || playerState.remote.phase != .disconnected
-            {
-                Color.clear.frame(height: 62)
-            }
+            // Reserve vertical space for the visible bars so scrollable content is not
+            // obscured: one mini-player at most, and the bar of a connected TV.
+            let hasMiniPlayer = playerState.presentation == .miniPlayer || tosState.presentation == .miniPlayer
+            let bars = (hasMiniPlayer ? 1 : 0) + (playerState.remote.phase != .disconnected ? 1 : 0)
+            if bars > 0 { Color.clear.frame(height: CGFloat(bars) * 62) }
         }
         // Render the single visible MiniPlayerView above the tab bar.
         // tabBarBottomInset = tab-bar height + home-indicator (e.g. 83 pt on Face ID
@@ -255,6 +253,7 @@ struct MainTabView: View {
             // mutually exclusive (onChange stops the other before starting the new one).
             if playerState.presentation == .miniPlayer {
                 VStack(spacing: 0) {
+                    tvMiniBar
                     MiniPlayerView()
                     Color.clear
                     .frame(height: tabBarBottomInset)
@@ -264,6 +263,7 @@ struct MainTabView: View {
                 .animation(.easeInOut(duration: 0.2), value: playerState.presentation)
             } else if tosState.presentation == .miniPlayer {
                 VStack(spacing: 0) {
+                    tvMiniBar
                     TOSMiniPlayerView()
                     Color.clear
                     .frame(height: tabBarBottomInset)
@@ -273,7 +273,7 @@ struct MainTabView: View {
                 .animation(.easeInOut(duration: 0.2), value: tosState.presentation)
             } else if playerState.remote.phase != .disconnected {
                 VStack(spacing: 0) {
-                    TVMiniBar(remote: playerState.remote)
+                    tvMiniBar
                     Color.clear
                     .frame(height: tabBarBottomInset)
                     .allowsHitTesting(false)
@@ -356,6 +356,13 @@ struct MainTabView: View {
         }
         #endif
     }
+
+    #if os(iOS)
+    /// Also shown above a mini-player: a phone video can still be open when a TV connects.
+    @ViewBuilder private var tvMiniBar: some View {
+        if playerState.remote.phase != .disconnected { TVMiniBar(remote: playerState.remote) }
+    }
+    #endif
 }
 
 // MARK: - MainTVTabView  (tvOS)
