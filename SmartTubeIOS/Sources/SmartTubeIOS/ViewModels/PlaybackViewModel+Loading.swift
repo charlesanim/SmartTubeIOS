@@ -60,12 +60,13 @@ extension PlaybackViewModel {
         // Expected: <0.1s in-app → ~0.5s reported (XCTest polling overhead only).
         if let parked = parkedVideoId,
             parked == video.id,
+            // Switching incognito on or off needs the fresh tracking session below; resuming
+            // the old one would report what was watched privately.
+            isIncognito == incognito,
             let parkedItem = player.currentItem,
             parkedItem.status == .readyToPlay
         {
             playerLog.notice("[fix12] same-video re-open — reusing parked AVPlayerItem for \(video.id)")
-            isIncognito = incognito
-            if recordsHistory { LocalWatchHistoryStore.shared.record(video) }
             parkedVideoId = nil
             // Cancel the now-useless wkHLS serialExtract started by stop().
             #if canImport(WebKit)
