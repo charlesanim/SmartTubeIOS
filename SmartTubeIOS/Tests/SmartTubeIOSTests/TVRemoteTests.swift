@@ -476,6 +476,16 @@ struct RemotePlaybackControllerTests {
         #expect(controller.video == video)
         #expect(controller.status?.videoId == "v")
 
+        // The same goes for a video that was replaced before the TV reported it.
+        let next = Video(id: "next", title: "N", channelTitle: "C")
+        controller.load(next)
+        session.continuation.yield(old)
+        session.continuation.yield(.status(RemoteStatus(videoId: "v", state: .playing, position: 0, duration: nil)))
+        session.continuation.yield(.volume(8))
+        await waitUntil { controller.volume == 8 }
+        #expect(controller.video == next)
+        controller.load(video)
+
         // Once the TV has reported the new video, going back to the old one counts.
         session.continuation.yield(.status(RemoteStatus(videoId: "v", state: .playing, position: 0, duration: nil)))
         session.continuation.yield(old)

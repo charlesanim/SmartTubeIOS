@@ -414,11 +414,36 @@ extension View {
         isPresented: Binding<Bool>, remote: RemotePlaybackController, handoff: TVHandoff,
         closePlayer: @escaping @MainActor () -> Void
     ) -> some View {
-        sheet(isPresented: isPresented) {
-            if remote.hasTakenOver, remote.video?.id == handoff.video().id { closePlayer() }
-        } content: {
-            TVRemoteView(handoff: handoff)
-        }
+        modifier(
+            PlayOnTVSheet(isPresented: isPresented, remote: remote, handoff: handoff, closePlayer: closePlayer))
+    }
+}
+
+private struct PlayOnTVSheet: ViewModifier {
+    @Binding var isPresented: Bool
+    let remote: RemotePlaybackController
+    let handoff: TVHandoff
+    let closePlayer: @MainActor () -> Void
+
+    /// Unlike `isPresented`, stays false until the sheet has finished closing.
+    @State private var isSheetGone = true
+
+    private var hasTakenOver: Bool { remote.hasTakenOver && remote.video?.id == handoff.video().id }
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $isPresented) {
+                isSheetGone = true
+            } content: {
+                TVRemoteView(handoff: handoff)
+            }
+            .onChange(of: isPresented) { _, isPresented in
+                if isPresented { isSheetGone = false }
+            }
+            // The user can close the sheet while the video is still on its way to the TV.
+            .onChange(of: isSheetGone && hasTakenOver) { _, isDone in
+                if isDone { closePlayer() }
+            }
     }
 }
 #endif
