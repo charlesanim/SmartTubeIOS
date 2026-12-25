@@ -160,7 +160,10 @@ public final class RemotePlaybackController {
         reset()
         message = nil
         guard let session else { return }
-        Task {
+        // Stop goes last, or a video that is still on its way would start after it.
+        let previous = lastSend
+        lastSend = Task {
+            await previous?.value
             await session.send(.stop)
             await session.disconnect()
         }
@@ -197,10 +200,21 @@ public final class RemotePlaybackController {
             failedVideo = video
             video = nil
             status = nil
+        case .nothingPlaying:
+            // Also sent for the previous video while the one just loaded is on its way.
+            guard status?.state != .buffering else { return }
+            video = nil
+            status = nil
         case .disconnected:
-            guard case .connected(let name) = phase else { return }
-            reset()
-            message = "Disconnected from \(name)."
+            switch phase {
+            case .disconnected: return
+            case .connecting(let name):
+                reset()
+                message = "Couldn't connect to \(name)."
+            case .connected(let name):
+                reset()
+                message = "Disconnected from \(name)."
+            }
         }
     }
 

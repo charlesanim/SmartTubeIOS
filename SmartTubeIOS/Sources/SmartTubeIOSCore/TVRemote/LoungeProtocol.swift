@@ -64,7 +64,7 @@ struct LoungeMessage: Equatable {
         switch name {
         case "nowPlaying":
             // Sent empty when nothing is playing.
-            guard let videoId = fields["videoId"], !videoId.isEmpty else { return nil }
+            guard let videoId = fields["videoId"], !videoId.isEmpty else { return .nothingPlaying }
             return status(videoId: videoId)
         case "onStateChange":
             return status(videoId: nil)

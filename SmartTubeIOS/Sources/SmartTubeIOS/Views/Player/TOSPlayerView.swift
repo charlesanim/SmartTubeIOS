@@ -808,12 +808,15 @@ public struct TOSPlayerView: View {
             .accessibilityIdentifier("tosPlayer.moreMenu.sleepTimerRow")
 
             #if os(iOS)
-            Button {
-                showTVSheet = true
-            } label: {
-                Label("Play on TV", systemImage: AppSymbol.tv)
+            // The TV would add an incognito video to its own watch history.
+            if !vm.isIncognito {
+                Button {
+                    showTVSheet = true
+                } label: {
+                    Label("Play on TV", systemImage: AppSymbol.tv)
+                }
+                .accessibilityIdentifier("tosPlayer.moreMenu.playOnTVRow")
             }
-            .accessibilityIdentifier("tosPlayer.moreMenu.playOnTVRow")
             #endif
 
             if let url = video.shareURL {
@@ -831,7 +834,7 @@ public struct TOSPlayerView: View {
             }
             .accessibilityIdentifier("tosPlayer.moreMenu.commentsRow")
 
-            if video.isLive {
+            if vm.liveChat.isAvailable(for: vm.videoId) {
                 Button {
                     showLiveChat = true
                 } label: {
@@ -870,7 +873,9 @@ public struct TOSPlayerView: View {
         .fixedSize()
         .accessibilityIdentifier("tosPlayer.moreButton")
         .accessibilityLabel("More")
-        .task(id: store.settings.voteCountsEnabled) {
+        // Swiping to another video replaces `vm` but keeps this view.
+        .task(id: vm.videoId) { await vm.liveChat.checkAvailability(videoId: vm.videoId) }
+        .task(id: store.settings.voteCountsEnabled ? vm.videoId : nil) {
             if store.settings.voteCountsEnabled { vm.voteCounts.load(videoId: vm.videoId) }
         }
     }

@@ -41,7 +41,7 @@ struct LoungeProtocolTests {
         #expect(
             event("nowPlaying", ["videoId": "v", "currentTime": "95.5", "duration": "200", "state": "1"])
                 == .status(RemoteStatus(videoId: "v", state: .playing, position: 95.5, duration: 200)))
-        #expect(event("nowPlaying", [:]) == nil)
+        #expect(event("nowPlaying", [:]) == .nothingPlaying)
         #expect(
             event("onStateChange", ["currentTime": "3", "duration": "0", "state": "2"])
                 == .status(RemoteStatus(state: .paused, position: 3, duration: nil)))
@@ -246,14 +246,22 @@ private actor FakeSession: RemotePlaybackSession {
     nonisolated let events: AsyncStream<RemoteEvent>
     nonisolated let continuation: AsyncStream<RemoteEvent>.Continuation
     private let fails: Bool
+    private let endsWhileConnecting: Bool
     private(set) var commands: [RemoteCommand] = []
 
-    init(fails: Bool = false) {
+    init(fails: Bool = false, endsWhileConnecting: Bool = false) {
         self.fails = fails
+        self.endsWhileConnecting = endsWhileConnecting
         (events, continuation) = AsyncStream.makeStream()
     }
 
-    func connect() throws { if fails { throw LoungeError.notPaired } }
+    func connect() async throws {
+        if fails { throw LoungeError.notPaired }
+        guard endsWhileConnecting else { return }
+        continuation.yield(.disconnected)
+        // Lets the controller handle the event first.
+        for _ in 0..<100 { await Task.yield() }
+    }
     func send(_ command: RemoteCommand) { commands.append(command) }
     func disconnect() { continuation.finish() }
 }
@@ -297,6 +305,45 @@ struct RemotePlaybackControllerTests {
         controller.disconnect()
         #expect(controller.phase == .disconnected)
         #expect(controller.status == nil)
+        await controller.lastSend?.value
+        #expect(await session.commands.last == .stop)
+    }
+
+    @Test("Stopping right after loading a video still stops last")
+    func stopsLast() async {
+        let controller = makeController()
+        let session = FakeSession()
+        _ = await controller.connect(to: "Den") { session }
+        controller.load(video)
+        controller.disconnect()
+        await controller.lastSend?.value
+        #expect(await session.commands == [.load(videoId: "v", position: 0), .stop])
+    }
+
+    @Test("Clears the controls when the TV stops playing, but not while a new video is loading")
+    func nothingPlaying() async {
+        let controller = makeController()
+        let session = FakeSession()
+        _ = await controller.connect(to: "Den") { session }
+        controller.load(video)
+        session.continuation.yield(.nothingPlaying)
+        session.continuation.yield(.volume(7))
+        await waitUntil { controller.volume == 7 }
+        #expect(controller.video == video)
+
+        session.continuation.yield(.status(RemoteStatus(videoId: "v", state: .playing, position: 1, duration: nil)))
+        session.continuation.yield(.nothingPlaying)
+        await waitUntil { controller.status == nil }
+        #expect(controller.video == nil)
+        #expect(controller.isConnected)
+    }
+
+    @Test("A session that ends while connecting doesn't count as connected")
+    func endsWhileConnecting() async {
+        let controller = makeController()
+        #expect(await !controller.connect(to: "Den") { FakeSession(endsWhileConnecting: true) })
+        #expect(controller.phase == .disconnected)
+        #expect(controller.message == "Couldn't connect to Den.")
     }
 
     @Test("The position advances only while playing, and not past the end")
