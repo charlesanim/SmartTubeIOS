@@ -849,7 +849,8 @@ public struct TOSPlayerView: View {
         .fixedSize()
         .accessibilityIdentifier("tosPlayer.moreButton")
         .accessibilityLabel("More")
-        .task(id: store.settings.voteCountsEnabled) {
+        // Swiping to another video replaces `vm` but keeps this view.
+        .task(id: store.settings.voteCountsEnabled ? vm.videoId : nil) {
             if store.settings.voteCountsEnabled { vm.voteCounts.load(videoId: vm.videoId) }
         }
     }
