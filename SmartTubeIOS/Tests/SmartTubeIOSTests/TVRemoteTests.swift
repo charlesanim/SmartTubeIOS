@@ -98,7 +98,7 @@ private actor FakeTV: LoungeTransport {
         self.streamStatuses = streamStatuses
     }
 
-    func send(_ request: URLRequest) throws -> (data: Data, status: Int) {
+    func send(_ request: URLRequest) async throws -> (data: Data, status: Int) {
         let url = request.url?.absoluteString ?? ""
         if url.contains("get_lounge_token_batch") {
             tokens += 1
@@ -121,6 +121,8 @@ private actor FakeTV: LoungeTransport {
             return (Data(), status)
         }
         binds += 1
+        // Takes long enough for everything else to go on.
+        for _ in 0..<100 { await Task.yield() }
         log.append("bind")
         return (frame(#"[[0,["c","sid\#(binds)","",8]],[1,["S","g"]],[2,["onVolumeChanged",{"volume":"40"}]]]"#), 200)
     }
@@ -252,6 +254,21 @@ struct LoungeSessionTests {
         let events = await session.events.reduce(into: []) { $0.append($1) }
         #expect(events == [.volume(40), .disconnected])
         #expect(await tv.log.filter { $0.hasPrefix("listen") }.count == LoungeSession.maxRetries + 1)
+    }
+
+    @Test("An event channel on its last retry doesn't end the session that replaces its own")
+    func replacedChannelDoesNotEndSession() async throws {
+        let failures = Array(repeating: 502, count: LoungeSession.maxRetries)
+        let tv = FakeTV(commandStatuses: [400], streamStatuses: failures)
+        let session = makeSession(tv)
+        try await session.connect()
+        var events = session.events.makeAsyncIterator()
+        _ = await events.next()
+        await tv.push("[]")  // Waits until the last retry has a channel.
+        #expect(await session.send(.play))
+        #expect(await events.next() == .volume(40))
+        #expect(await session.send(.pause))
+        await session.disconnect()
     }
 
     @Test("Interruptions between updates don't add up to a lost connection")

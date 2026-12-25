@@ -162,9 +162,10 @@ public actor LoungeSession: RemotePlaybackSession {
                 await inOrder { _ = await self.recover(from: status, generation: generation) }
                 return
             } catch {
-                guard !Task.isCancelled else { return }
                 loungeLog.notice("event channel: \(error.logDescription, privacy: .public)")
             }
+            // A replaced channel must not end the session. Cancelling can also look like a regular end.
+            guard !Task.isCancelled, generation == self.generation else { return }
             retries += 1
             guard retries <= Self.maxRetries else { return end() }
             do { try await sleep(Self.retryDelay(retries)) } catch { return }
