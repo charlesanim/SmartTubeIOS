@@ -87,7 +87,7 @@ extension PlaybackViewModel {
     ///   Phase 4 — if all adaptive attempts fail, fall back to the Android muxed 360p stream.
     ///   The entire cycle repeats up to 3 times to survive transient network errors.
     func exhaustiveRetry(
-        video: Video, originalError: Error?, playerInfo: PlayerInfo? = nil, cached: CachedVideoData? = nil
+        video: Video, originalError: Error?, playerInfo: PlayerInfo? = nil
     ) async {
         // Testing override: --uitesting-force-stream-method restricts the retry to a
         // single named client so UI tests can probe one path at a time.
@@ -172,7 +172,7 @@ extension PlaybackViewModel {
                     cachedHLSURL, nSolver: nSolver, poToken: capturedPoToken, skipIfPfa1: true, for: video)
                 {
                     playerLog.notice("[wkHLS] cached URL played — exhaustiveRetry done")
-                    if let playerInfo { launchPhase2(video: video, info: playerInfo, cached: cached) }
+                    if let playerInfo { launchPhase2(video: video, info: playerInfo) }
                     return
                 }
                 playerLog.notice(
@@ -254,7 +254,7 @@ extension PlaybackViewModel {
                     "✅ [webView] Path B won — WKWebView HLS playing via wkHLSEarlyTask — exhaustiveRetry done")
                 // tryWebViewHLS does not call launchPhase2 internally — do it here so Phase 2
                 // metadata (nextVideo, endCards, sponsorSegments) is fetched and cached data is used.
-                if let playerInfo { launchPhase2(video: video, info: playerInfo, cached: cached) }
+                if let playerInfo { launchPhase2(video: video, info: playerInfo) }
             case 2:
                 playerLog.notice("[AndroidVR] ✅ Path C won — AndroidVR adaptive — exhaustiveRetry done")
                 // attemptComposition already called launchPhase2(vrInfo) with the correct AndroidVR
@@ -316,7 +316,7 @@ extension PlaybackViewModel {
             if let serialURL {
                 if await tryWebViewHLS(serialURL, nSolver: nSolverSerial, for: video) {
                     playerLog.notice("✅ [webView] serial WKWebView HLS playing — exhaustiveRetry done")
-                    if let playerInfo { launchPhase2(video: video, info: playerInfo, cached: cached) }
+                    if let playerInfo { launchPhase2(video: video, info: playerInfo) }
                     return
                 }
                 playerLog.notice("⚠️ [webView] serial HLS load failed — falling through to client retry chain")
@@ -1708,25 +1708,13 @@ extension PlaybackViewModel {
         }
     }
 
-    private func launchPhase2(video: Video, info: PlayerInfo, cached: CachedVideoData? = nil) {
+    private func launchPhase2(video: Video, info: PlayerInfo) {
         phase2Task?.cancel()
+        let input = phase2Input.flatMap { $0.videoId == video.id ? $0 : nil } ?? Phase2Input(videoId: video.id)
         phase2Task = Task(priority: .utility) { [weak self] in
-            // Use the caller-supplied cached data when available so Phase 2 can use
-            // already-consumed nextInfo/endCards/sponsorSegments instead of re-fetching.
-            // Falls back to empty (full network fetch) when no cached data is passed
-            // (e.g. from the 3-attempt retry loop which doesn't have the original cached struct).
-            let p2Cached =
-                cached
-                ?? CachedVideoData(
-                    playerInfo: nil, trackingURLs: nil, nextInfo: nil,
-                    endCards: nil, sponsorSegments: nil, deArrowBranding: nil,
-                    staleFields: []
-                )
             await self?.loadAsyncPhase2(
-                video: video, cached: p2Cached, info: info,
-                cachedTrackingURLs: cached?.trackingURLs ?? nil, authTrackingTask: nil,
-                sponsorCached: cached?.sponsorSegments != nil
-            )
+                video: video, cached: input.cached, info: info, cachedTrackingURLs: input.trackingURLs,
+                authTrackingTask: input.authTrackingTask, sponsorCached: input.sponsorCached)
         }
         // Background pre-warming runs alongside phase2:
         //  • muxed fallback → fetch AndroidVR playerInfo so quality-tap skips 403 recovery
