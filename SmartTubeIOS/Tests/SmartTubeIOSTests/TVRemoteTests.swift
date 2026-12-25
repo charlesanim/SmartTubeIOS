@@ -442,6 +442,22 @@ struct RemotePlaybackControllerTests {
         #expect(isConnected)
     }
 
+    @Test("Reconnecting also waits after a visit to another screen")
+    func reconnectsAfterOtherScreen() async {
+        let controller = makeController()
+        let old = FakeSession(isSlow: true)
+        _ = await controller.connect(to: "Den") { old }
+        controller.load(video)
+        for _ in 0..<1000 where await old.commands.isEmpty { await Task.yield() }
+        controller.disconnect()
+        _ = await controller.connect(to: "Attic") { FakeSession() }
+        controller.disconnect()
+        _ = await controller.connect(to: "Den") {
+            #expect(await old.isDisconnected)
+            return FakeSession()
+        }
+    }
+
     @Test("Clears the controls when the TV stops playing, but not while a new video is loading")
     func nothingPlaying() async {
         let controller = makeController()

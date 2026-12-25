@@ -30,14 +30,16 @@ enum CastPlaylist {
             URL(string: string, relativeTo: baseURL).map { address($0.absoluteURL, kind) }
         }
 
-        let audioRenditions = originalRenditions(in: lines)
+        let (audioRenditions, dubbedGroups) = originalRenditions(in: lines)
         let originalAudio = parseHLSAudioLanguages(from: lines.joined(separator: "\n")).first { $0.isOriginal }
         var result: [String] = []
         var skipsNextAddress = false
         var variants = 0
         for line in lines {
             if line.hasPrefix(variantTag) {
-                skipsNextAddress = !isPlayable(line, originalAudio: originalAudio)
+                let audioGroup = extractQuotedHLSAttribute("AUDIO", from: line)
+                skipsNextAddress =
+                    !isPlayable(line, originalAudio: originalAudio) || audioGroup.map(dubbedGroups.contains) == true
                 guard !skipsNextAddress else { continue }
                 variants += 1
                 result.append(
@@ -100,18 +102,25 @@ enum CastPlaylist {
     }
 
     /// One rendition for every audio group: the original if it's marked, or else the default one.
-    private static func originalRenditions(in lines: [String]) -> Set<String> {
+    /// Also returns the groups that have nothing but dubbed audio.
+    private static func originalRenditions(in lines: [String]) -> (renditions: Set<String>, dubbedGroups: Set<String>) {
+        let dubbed = 3
         func rank(_ line: String) -> Int {
             let marks = [extractQuotedHLSAttribute("NAME", from: line), decodedHLSAudioTags(in: line)]
                 .compactMap { $0?.lowercased() }
-            if marks.contains(where: { $0.contains("dubbed") }) { return 3 }
+            if marks.contains(where: { $0.contains("dubbed") }) { return dubbed }
             if marks.contains(where: { $0.contains("original") }) { return 0 }
             return line.contains("DEFAULT=YES") ? 1 : 2
         }
         let groups = Dictionary(grouping: lines.filter(isAudioRendition)) {
             extractQuotedHLSAttribute("GROUP-ID", from: $0)
         }
-        return Set(groups.values.compactMap { group in group.min { rank($0) < rank($1) } })
+        let originals = groups.mapValues { group in
+            group.filter { rank($0) < dubbed }.min { rank($0) < rank($1) }
+        }
+        return (
+            Set(originals.values.compactMap { $0 }), Set(originals.filter { $0.value == nil }.keys.compactMap { $0 })
+        )
     }
 }
 
@@ -133,19 +142,25 @@ public actor CastRelay {
     /// Part of every address, so that others on the network can't use the phone as a relay.
     private let secret: String
     private let fetch: Fetch
+    /// The session behind `fetch`, unless a test replaced it.
+    private let session: URLSession?
     private var userAgent = ""
     private var host = ""
     private var isLive = false
 
     public init() {
         let session = URLSession(configuration: .ephemeral, delegate: YouTubeRedirects(), delegateQueue: nil)
-        self.init(secret: UUID().uuidString, fetch: { try await session.data(for: $0) })
+        self.init(secret: UUID().uuidString, fetch: { try await session.data(for: $0) }, session: session)
     }
 
-    init(secret: String, fetch: @escaping Fetch) {
+    init(secret: String, fetch: @escaping Fetch, session: URLSession? = nil) {
         self.secret = secret
         self.fetch = fetch
+        self.session = session
     }
+
+    // A session keeps itself and its delegate alive until then.
+    deinit { session?.finishTasksAndInvalidate() }
 
     /// Checks that `stream` has something a TV can play, and returns its address behind `host`.
     public func open(_ stream: CastStream, host: String) async throws -> URL {

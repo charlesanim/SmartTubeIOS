@@ -65,6 +65,11 @@ public actor CastSession: RemotePlaybackSession {
     private var requestID = 0
     private var videoId: String?
     private var loadID = 0
+    private var startPosition: TimeInterval = 0
+    /// The ways to get a stream of the current video that haven't been tried yet, best first.
+    private var untriedStreams: ArraySlice<@Sendable () async throws -> CastStream> = []
+    /// Finds the next stream after the device couldn't play one.
+    private var retry: Task<Void, Never>?
     /// Identifies the loaded video on the device. Commands must carry it.
     private var mediaSessionID: Int?
     /// The LOAD that hasn't been answered yet. Until then, statuses may be about the previous video.
@@ -164,27 +169,10 @@ public actor CastSession: RemotePlaybackSession {
         await stopCurrentVideo()
         self.videoId = videoId
         loadID = id
+        startPosition = position
+        untriedStreams = source.streams(for: videoId)[...]
         do {
-            guard let host = await channel.localHost() else { throw CastError.connectionLost }
-            let (stream, url) = try await servedStream(for: videoId, host: host)
-            try Task.checkCancellation()
-            guard !isEnded, let app else { throw CastError.connectionLost }
-
-            var metadata: [String: Any] = ["metadataType": 0, "title": stream.title]
-            if let artwork = stream.artworkURL { metadata["images"] = [["url": artwork.absoluteString]] }
-            var request: [String: Any] = [
-                "type": "LOAD", "autoplay": true,
-                "media": [
-                    "contentId": url.absoluteString, "contentType": "application/x-mpegURL",
-                    "streamType": stream.isLive ? "LIVE" : "BUFFERED", "metadata": metadata,
-                ] as [String: Any],
-            ]
-            // Without a position, a live stream starts at the current moment.
-            if !stream.isLive { request["currentTime"] = position }
-            pendingLoadID = requestID + 1
-            isStarting = true
-            startTimer = Task { await failUnlessStarted(load: id) }
-            try await post(CastMessage.Namespace.media, request, to: app.transportID)
+            try await loadNextStream()
             return true
         } catch {
             castLog.error("load failed: \(error.logDescription, privacy: .public)")
@@ -193,21 +181,66 @@ public actor CastSession: RemotePlaybackSession {
         }
     }
 
-    /// The first stream of the video that the server can hand on.
-    private func servedStream(for videoId: String, host: String) async throws -> (CastStream, URL) {
+    private func loadNextStream() async throws {
+        guard let host = await channel.localHost() else { throw CastError.connectionLost }
+        let (stream, url) = try await nextServedStream(host: host)
+        try Task.checkCancellation()
+        guard !isEnded, let app else { throw CastError.connectionLost }
+
+        var metadata: [String: Any] = ["metadataType": 0, "title": stream.title]
+        if let artwork = stream.artworkURL { metadata["images"] = [["url": artwork.absoluteString]] }
+        var request: [String: Any] = [
+            "type": "LOAD", "autoplay": true,
+            "media": [
+                "contentId": url.absoluteString, "contentType": "application/x-mpegURL",
+                "streamType": stream.isLive ? "LIVE" : "BUFFERED", "metadata": metadata,
+            ] as [String: Any],
+        ]
+        // Without a position, a live stream starts at the current moment.
+        if !stream.isLive { request["currentTime"] = startPosition }
+        pendingLoadID = requestID + 1
+        retry = nil
+        isStarting = true
+        startTimer?.cancel()
+        startTimer = Task { [loadID] in await failUnlessStarted(load: loadID) }
+        try await post(CastMessage.Namespace.media, request, to: app.transportID)
+    }
+
+    /// The device may not get to a stream's segments even though its playlist was fine.
+    private func handlePlaybackError() async {
+        guard isStarting, !untriedStreams.isEmpty else { return await reportLoadFailure() }
+        castLog.notice("the device can't play this stream, trying the next one")
+        pendingLoadID = nil
+        mediaSessionID = nil
+        // Not part of handling messages, which must go on in the meantime.
+        retry = Task {
+            do {
+                try await loadNextStream()
+            } catch {
+                // Cancelled when another video took over.
+                guard !Task.isCancelled else { return }
+                castLog.error("load failed: \(error.logDescription, privacy: .public)")
+                await reportLoadFailure()
+            }
+        }
+    }
+
+    /// The next stream of the video that the server can hand on.
+    private func nextServedStream(host: String) async throws -> (CastStream, URL) {
         var lastError: any Error = CastError.noPlayableStream
-        for find in source.streams(for: videoId) {
-            guard !isEnded else { throw CastError.connectionLost }
+        while !isEnded {
             try Task.checkCancellation()
+            guard let find = untriedStreams.popFirst() else { throw lastError }
             do {
                 let stream = try await find()
+                try Task.checkCancellation()
                 return (stream, try await server.serve(stream, host: host))
             } catch {
                 castLog.notice("stream not usable: \(error.logDescription, privacy: .public)")
                 lastError = error
             }
         }
-        throw lastError
+        throw CastError.connectionLost
     }
 
     /// Without an answer, or while the device buffers forever, the controls would wait forever.
@@ -230,11 +263,18 @@ public actor CastSession: RemotePlaybackSession {
         startWaiters = []
     }
 
+    private func cancelRetry() {
+        retry?.cancel()
+        retry = nil
+        untriedStreams = []
+    }
+
     /// Finding the next stream takes a moment and can fail, and until it has loaded, the previous
     /// video would play on without anyone in control of it.
     private func stopCurrentVideo() async {
         if let pendingLoadID { replacedLoadIDs.insert(pendingLoadID) }
         pendingLoadID = nil
+        cancelRetry()
         endStart(isPlaying: false)
         waitingCommands = []
         do {
@@ -247,7 +287,11 @@ public actor CastSession: RemotePlaybackSession {
 
     /// Sends a command about the current video, or keeps it until that video has loaded.
     private func control(_ payload: [String: Any]) async throws {
-        if pendingLoadID != nil { waitingCommands.append(payload) } else { try await postMedia(payload) }
+        if pendingLoadID != nil || retry != nil {
+            waitingCommands.append(payload)
+        } else {
+            try await postMedia(payload)
+        }
     }
 
     private func postMedia(_ payload: [String: Any]) async throws {
@@ -322,7 +366,9 @@ public actor CastSession: RemotePlaybackSession {
         if ["LOAD_FAILED", "LOAD_CANCELLED", "INVALID_REQUEST"].contains(message.type) {
             // Loading another video cancels the one before. That isn't a failure.
             if let requestID { replacedLoadIDs.remove(requestID) }
-            if let pendingLoadID, requestID == pendingLoadID { await reportLoadFailure() }
+            guard let pendingLoadID, requestID == pendingLoadID else { return }
+            // A cancelled one means that someone else wants the device.
+            if message.type == "LOAD_CANCELLED" { await reportLoadFailure() } else { await handlePlaybackError() }
             return
         }
         guard message.type == "MEDIA_STATUS",
@@ -346,7 +392,7 @@ public actor CastSession: RemotePlaybackSession {
         case "PAUSED": state = .paused
         case "BUFFERING", "LOADING": state = .buffering
         default:
-            if idleReason == "ERROR" { return await reportLoadFailure() }
+            if idleReason == "ERROR" { return await handlePlaybackError() }
             state = .idle
         }
         let hasEnded = state == .idle && !idleReason.isEmpty
@@ -359,17 +405,22 @@ public actor CastSession: RemotePlaybackSession {
                     position: (status["currentTime"] as? NSNumber)?.doubleValue ?? 0,
                     duration: duration.flatMap { $0 > 0 ? $0 : nil })))
 
+        if hasEnded {
+            mediaSessionID = nil
+            waitingCommands = []
+            continuation.yield(.nothingPlaying)
+            return await server.rest()
+        }
         let commands = waitingCommands
         waitingCommands = []
         for command in commands { try? await postMedia(command) }
-        // Unless another video is on its way already.
-        if hasEnded, mediaSessionID == id { await server.rest() }
     }
 
     private func reportLoadFailure() async {
         guard !isEnded else { return }
         pendingLoadID = nil
         mediaSessionID = nil
+        cancelRetry()
         waitingCommands = []
         continuation.yield(.loadFailed(id: loadID))
         endStart(isPlaying: false)
@@ -382,6 +433,7 @@ public actor CastSession: RemotePlaybackSession {
         guard !isEnded else { return }
         isEnded = true
         endError = error
+        cancelRetry()
         endStart(isPlaying: false)
         launch?.resume(throwing: error)
         launch = nil

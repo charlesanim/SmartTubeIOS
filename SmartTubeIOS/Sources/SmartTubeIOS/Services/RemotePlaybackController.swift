@@ -62,9 +62,9 @@ public final class RemotePlaybackController {
     /// Looks up where to resume a video before it is loaded.
     private var resumption: Task<Void, Never>?
     private var session: (any RemotePlaybackSession)?
-    /// The last disconnect, and from which screen. Reconnecting to that one waits for it, or the
-    /// old session's stop would end the new one's video.
-    private var teardown: (screen: String, task: Task<Void, Never>)?
+    /// The last disconnect from each screen, by its name. Reconnecting to a screen waits for it, or
+    /// the old session's stop would end the new one's video.
+    private var teardowns: [String: Task<Void, Never>] = [:]
     private var eventTask: Task<Void, Never>?
     /// Goes up when an attempt to connect starts or a connection ends, which makes older attempts void.
     private var attempt = 0
@@ -168,7 +168,7 @@ public final class RemotePlaybackController {
         youTubeAppConnection = youTubeApp
         let current = attempt
         await previous?.disconnect()
-        if let teardown, teardown.screen == name { await teardown.task.value }
+        await teardowns[name]?.value
         guard attempt == current else { return false }
         var new: (any RemotePlaybackSession)?
         do {
@@ -221,7 +221,7 @@ public final class RemotePlaybackController {
             await session.send(.stop)
             await session.disconnect()
         }
-        teardown = (screen, task)
+        teardowns[screen] = task
         lastSend = task
     }
 

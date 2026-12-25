@@ -187,6 +187,26 @@ struct CastRelayTests {
         #expect(audio.allSatisfy { $0.contains("DEFAULT=YES") })
     }
 
+    @Test("Leaves out variants that only have dubbed audio")
+    func dropsDubbedVariants() throws {
+        let dubbed = #"#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="de dubbed-auto",DEFAULT=YES,URI="de""#
+        let original = #"#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="b",NAME="en",DEFAULT=YES,URI="en""#
+        func variant(_ group: String) -> [String] {
+            [#"#EXT-X-STREAM-INF:CODECS="avc1.4D401E",AUDIO="\#(group)""#, "video-\(group)"]
+        }
+        let base = try #require(URL(string: "https://a.googlevideo.com/"))
+        func rewritten(_ lines: [String]) -> String? {
+            CastPlaylist.rewritten((["#EXTM3U"] + lines).joined(separator: "\n"), baseURL: base) { url, _ in
+                url.lastPathComponent
+            }
+        }
+        #expect(rewritten([dubbed] + variant("a")) == nil)
+        let playlist = try #require(rewritten([dubbed, original] + variant("a") + variant("b")))
+        #expect(!playlist.contains("dubbed"))
+        #expect(!playlist.contains("video-a"))
+        #expect(playlist.contains("video-b"))
+    }
+
     @Test("Adds the durations that YouTube leaves out, and keeps live playlists open")
     func addsDurations() {
         let bare = "#EXTM3U\nhttps://a/sq/7/len/5005/x\nhttps://a/sq/8/len/3000/x"
@@ -249,10 +269,16 @@ struct CastRelayTests {
 
 /// A Cast device that starts the asked-for app and leaves the rest to the test.
 private actor FakeDevice: CastChannel {
+    private struct Waiter {
+        let entry: String
+        let count: Int
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
     private(set) var log: [String] = []
     private var continuation: AsyncStream<CastMessage>.Continuation?
     private let launches: Bool
-    private var waiters: [(entry: String, continuation: CheckedContinuation<Void, Never>)] = []
+    private var waiters: [Waiter] = []
 
     init(launches: Bool = true) { self.launches = launches }
 
@@ -274,7 +300,7 @@ private actor FakeDevice: CastChannel {
         let entry = "\(message.destination) \(message.type)"
         log.append(entry)
         waiters.removeAll { waiter in
-            guard waiter.entry == entry else { return false }
+            guard waiter.entry == entry, count(of: entry) >= waiter.count else { return false }
             waiter.continuation.resume()
             return true
         }
@@ -307,7 +333,8 @@ private actor FakeDevice: CastChannel {
     }
 
     func receiveMedia(
-        _ type: String, request: Int = 0, session: Int = 1, state: String = "PLAYING", at time: Double = 0
+        _ type: String, request: Int = 0, session: Int = 1, state: String = "PLAYING", at time: Double = 0,
+        idleReason: String = "ERROR"
     ) {
         receive(
             Namespace.media,
@@ -316,16 +343,18 @@ private actor FakeDevice: CastChannel {
                 "status": [
                     [
                         "mediaSessionId": session, "playerState": state, "currentTime": time,
-                        "idleReason": state == "IDLE" ? "ERROR" : "", "media": ["duration": 100],
+                        "idleReason": state == "IDLE" ? idleReason : "", "media": ["duration": 100],
                     ] as [String: Any]
                 ],
             ])
     }
 
-    func waitFor(_ entry: String) async {
-        guard !log.contains(entry) else { return }
-        await withCheckedContinuation { waiters.append((entry, $0)) }
+    func waitFor(_ entry: String, count: Int = 1) async {
+        guard self.count(of: entry) < count else { return }
+        await withCheckedContinuation { waiters.append(Waiter(entry: entry, count: count, continuation: $0)) }
     }
+
+    private func count(of entry: String) -> Int { log.filter { $0 == entry }.count }
 }
 
 /// A device that accepts the connection and never says anything.
@@ -341,7 +370,7 @@ private actor SilentDevice: CastChannel {
 private struct FakeSource: CastStreamSource, CastMediaServer {
     func streams(for videoId: String) -> [@Sendable () async throws -> CastStream] {
         // The server refuses the first one of "second".
-        let titles = videoId == "second" ? ["refused", videoId] : [videoId]
+        let titles = videoId == "second" ? ["refused", videoId] : videoId == "two" ? ["one", videoId] : [videoId]
         return titles.map { title in { try stream(title) } }
     }
 
@@ -423,6 +452,51 @@ struct CastSessionTests {
         #expect(await session.send(.load(videoId: "second", position: 0)))
         #expect(await device.log.last == "app LOAD")
         #expect(await !session.send(.load(videoId: "bad", position: 0)))
+        await session.disconnect()
+    }
+
+    @Test("Tries the next stream when the device can't play the first one", arguments: [false, true])
+    func triesNextStreamAfterError(whileBuffering: Bool) async throws {
+        let device = FakeDevice()
+        let session = makeSession(device)
+        try await session.connect()
+        var events = session.events.makeAsyncIterator()
+        _ = await events.next()
+        await session.send(.load(videoId: "two", position: 5, id: 1))
+        await session.send(.pause)
+        let start = Task { await session.waitForStart() }
+        if whileBuffering {
+            await device.receiveMedia("MEDIA_STATUS", request: 2, state: "IDLE")
+        } else {
+            await device.receive(Namespace.media, ["type": "LOAD_FAILED", "requestId": 2])
+        }
+        await device.waitFor("app LOAD", count: 2)
+        await device.receiveMedia("MEDIA_STATUS", request: 3, session: 2, at: 5)
+        #expect(
+            await events.next() == .status(RemoteStatus(videoId: "two", state: .playing, position: 5, duration: 100)))
+        #expect(await start.value)
+        await device.waitFor("app PAUSE")
+
+        // Later on, an error is final.
+        await device.receiveMedia("MEDIA_STATUS", session: 2, state: "IDLE")
+        #expect(await events.next() == .loadFailed(id: 1))
+        await session.disconnect()
+    }
+
+    @Test("Nothing plays once a video has ended")
+    func reportsEnd() async throws {
+        let device = FakeDevice()
+        let session = makeSession(device)
+        try await session.connect()
+        var events = session.events.makeAsyncIterator()
+        _ = await events.next()
+        await session.send(.load(videoId: "v", position: 0))
+        await device.receiveMedia("MEDIA_STATUS", request: 2, state: "IDLE", at: 100, idleReason: "FINISHED")
+        #expect(
+            await events.next() == .status(RemoteStatus(videoId: "v", state: .idle, position: 100, duration: 100)))
+        #expect(await events.next() == .nothingPlaying)
+        await session.send(.play)
+        #expect(await !device.log.contains("app PLAY"))
         await session.disconnect()
     }
 

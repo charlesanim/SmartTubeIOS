@@ -723,7 +723,9 @@ final class TOSPlayerViewModel: NSObject, LocalPlayer {
         // alone does not make TOS audio survive backgrounding; see task-283.
         CastAudio.register(self)
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            // Casting needs mixing, or its silent audio would interrupt other apps once this player closes.
+            try AVAudioSession.sharedInstance().setCategory(
+                .playback, mode: .moviePlayback, options: CastAudio.needsSession ? .mixWithOthers : [])
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
             tosLog.error("[audioSession] setCategory/setActive failed: \(error.localizedDescription, privacy: .public)")
