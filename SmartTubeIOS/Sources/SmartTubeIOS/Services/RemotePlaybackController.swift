@@ -32,8 +32,8 @@ public final class RemotePlaybackController {
     private var statusDate = Date.distantPast
     /// Whether the screen has yet to report on the video that was loaded last.
     private var awaitsLoadedVideo = false
-    /// What the screen was playing when the last video was loaded. Its reports may be late.
-    private var replacedVideoId: String?
+    /// The videos that the last loaded one replaced before the screen reported on it. Their reports may be late.
+    private var replacedVideoIds: Set<String> = []
     private var loadDate = Date.distantPast
     /// How long reports about the replaced video are taken for late ones.
     private static let lateReportInterval: TimeInterval = 10
@@ -175,7 +175,7 @@ public final class RemotePlaybackController {
     private func handle(_ event: RemoteEvent) {
         switch event {
         case .status(var new):
-            if awaitsLoadedVideo, let id = new.videoId, id == replacedVideoId, id != video?.id,
+            if awaitsLoadedVideo, let id = new.videoId, replacedVideoIds.contains(id), id != video?.id,
                 Date().timeIntervalSince(loadDate) < Self.lateReportInterval
             {
                 return
@@ -219,7 +219,8 @@ public final class RemotePlaybackController {
     // Each one updates the state right away; the screen confirms or corrects it later.
 
     public func load(_ video: Video, position: TimeInterval = 0) {
-        if !awaitsLoadedVideo { replacedVideoId = status?.videoId }
+        if !awaitsLoadedVideo { replacedVideoIds = [] }
+        if let id = status?.videoId { replacedVideoIds.insert(id) }
         self.video = video
         message = nil
         awaitsLoadedVideo = true
