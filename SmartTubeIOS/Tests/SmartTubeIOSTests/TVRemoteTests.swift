@@ -296,11 +296,15 @@ private actor FakeSession: RemotePlaybackSession {
     private let endsWhileConnecting: Bool
     private let losesCommands: Bool
     private let deliveredCommands: Int
+    private let isSlow: Bool
     private(set) var commands: [RemoteCommand] = []
+    private(set) var isDisconnected = false
 
     init(
-        fails: Bool = false, endsWhileConnecting: Bool = false, losesCommands: Bool = false, deliveredCommands: Int = 0
+        fails: Bool = false, endsWhileConnecting: Bool = false, losesCommands: Bool = false,
+        deliveredCommands: Int = 0, isSlow: Bool = false
     ) {
+        self.isSlow = isSlow
         self.fails = fails
         self.losesCommands = losesCommands
         self.deliveredCommands = deliveredCommands
@@ -315,11 +319,13 @@ private actor FakeSession: RemotePlaybackSession {
         // Lets the controller handle the event first.
         for _ in 0..<100 { await Task.yield() }
     }
-    func send(_ command: RemoteCommand) -> Bool {
+    func send(_ command: RemoteCommand) async -> Bool {
         commands.append(command)
+        if isSlow { for _ in 0..<100 { await Task.yield() } }
         return !losesCommands || commands.count <= deliveredCommands
     }
     func disconnect() {
+        isDisconnected = true
         continuation.yield(.disconnected)
         continuation.finish()
     }
@@ -368,7 +374,7 @@ struct RemotePlaybackControllerTests {
         #expect(await session.commands.last == .stop)
     }
 
-    @Test("Stopping right after loading a video still stops last")
+    @Test("Stopping right after loading a video drops the video")
     func stopsLast() async {
         let controller = makeController()
         let session = FakeSession()
@@ -376,7 +382,24 @@ struct RemotePlaybackControllerTests {
         controller.load(video)
         controller.disconnect()
         await controller.lastSend?.value
-        #expect(await session.commands == [.load(videoId: "v", position: 0), .stop])
+        #expect(await session.commands == [.stop])
+        #expect(await session.isDisconnected)
+    }
+
+    @Test("Reconnecting to a screen waits until the old session has stopped it")
+    func reconnectsAfterStop() async {
+        let controller = makeController()
+        let old = FakeSession(isSlow: true)
+        _ = await controller.connect(to: "Den") { old }
+        controller.load(video)
+        for _ in 0..<1000 where await old.commands.isEmpty { await Task.yield() }
+        controller.disconnect()
+        let isConnected = await controller.connect(to: "Den") {
+            #expect(await old.commands.last == .stop)
+            #expect(await old.isDisconnected)
+            return FakeSession()
+        }
+        #expect(isConnected)
     }
 
     @Test("Clears the controls when the TV stops playing, but not while a new video is loading")

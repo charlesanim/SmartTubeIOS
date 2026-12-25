@@ -18,7 +18,7 @@ private let playerLog = CrashlyticsLogger(category: "Player")
 
 @MainActor
 @Observable
-public final class PlaybackViewModel {
+public final class PlaybackViewModel: LocalPlayer {
 
     // MARK: - Sub-module managers
     // Each manager owns a subset of playback state and exposes a narrow interface.
@@ -490,6 +490,7 @@ public final class PlaybackViewModel {
             playerLog.error("AVAudioSession category setup failed: \(error.localizedDescription)")
         }
         #endif
+        CastAudio.register(self)
         setupTimeObserver()
         setupRateObserver()
         #if canImport(UIKit)

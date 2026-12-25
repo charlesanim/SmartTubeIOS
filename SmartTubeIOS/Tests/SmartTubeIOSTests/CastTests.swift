@@ -111,6 +111,47 @@ struct CastRelayTests {
         #expect(CastPlaylist.rewritten(onlyVP9, baseURL: base) { "\($0)\($1)" } == nil)
     }
 
+    @Test("Reads playlists with Windows line endings, and attributes in any order")
+    func toleratesVariations() throws {
+        let base = try #require(URL(string: "https://manifest.googlevideo.com/master.m3u8"))
+        let variants = [
+            "#EXTM3U",
+            #"#EXT-X-STREAM-INF:SUBTITLES="vtt",CODECS="avc1.4D401E""#, "original",
+            #"#EXT-X-STREAM-INF:CODECS="avc1.4D401E",YT-EXT-AUDIO-CONTENT-ID="de.3""#, "dubbed",
+        ].joined(separator: "\r\n")
+        let playlist = CastPlaylist.rewritten(variants, baseURL: base) { url, _ in url.lastPathComponent }
+        #expect(playlist == "#EXTM3U\n#EXT-X-STREAM-INF:CODECS=\"avc1.4D401E\"\noriginal\n")
+
+        let bare = "#EXTM3U\nhttps://a/sq/7/len/5005/x\nhttps://a/sq/8/len/3000/x"
+        let windows = bare.replacingOccurrences(of: "\n", with: "\r\n")
+        #expect(addHLSSegmentDurations(to: windows) == addHLSSegmentDurations(to: bare))
+    }
+
+    @Test("Recognizes the original audio by its name too, unless it is dubbed")
+    func readsAudioNames() throws {
+        let base = try #require(URL(string: "https://manifest.googlevideo.com/master.m3u8"))
+        let playlist = """
+            #EXTM3U
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="German",DEFAULT=YES,URI="de"
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="French (original) dubbed-auto",DEFAULT=NO,URI="fr"
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English - original",DEFAULT=NO,URI="en"
+            #EXT-X-STREAM-INF:CODECS="avc1.4D401E",AUDIO="a"
+            v
+            """
+        let result = try #require(CastPlaylist.rewritten(playlist, baseURL: base) { url, _ in url.lastPathComponent })
+        let audio = result.split(separator: "\n").filter { $0.contains("TYPE=AUDIO") }
+        #expect(audio.map { extractQuotedHLSAttribute("URI", from: String($0)) } == ["en"])
+    }
+
+    @Test("Only fetches from YouTube's video servers, also after a redirect")
+    func restrictsHosts() throws {
+        func isAllowed(_ url: String) throws -> Bool { CastRelay.isYouTube(try #require(URL(string: url))) }
+        #expect(try isAllowed("https://rr1.googlevideo.com/x"))
+        #expect(try !isAllowed("http://rr1.googlevideo.com/x"))
+        #expect(try !isAllowed("https://googlevideo.com.example.com/x"))
+        #expect(try !isAllowed("https://192.168.1.1/x"))
+    }
+
     @Test("Leaves out what the first Chromecasts can't decode")
     func limitsLevelAndFrameRate() throws {
         func plays(_ attributes: String) -> Bool {

@@ -1,9 +1,26 @@
 // MARK: - CastAudio
 
+/// A player on the phone.
+@MainActor
+protocol LocalPlayer: AnyObject {
+    var isPlaying: Bool { get }
+}
+
 /// Casting shares the audio session with the players on the phone. While it needs the session,
 /// they must not deactivate it, or iOS suspends the app and the TV's video with it.
 @MainActor
 enum CastAudio {
+    private struct Player { weak var player: (any LocalPlayer)? }
+    private static var players: [Player] = []
+
+    /// Call when a player starts to use the audio session.
+    static func register(_ player: any LocalPlayer) {
+        players.removeAll { $0.player == nil || $0.player === player }
+        players.append(Player(player: player))
+    }
+
+    static var isPlayingLocally: Bool { players.contains { $0.player?.isPlaying == true } }
+
     /// How many casts there are. One can start while the previous one is still ending.
     static var casts = 0
     static var needsSession: Bool { casts > 0 }
@@ -171,8 +188,19 @@ private final class BackgroundKeepAlive {
         CastAudio.casts -= 1
         interruptions?.cancel()
         player?.stop()
-        // What PlaybackViewModel set when the app started.
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        // Another cast may have started already.
+        guard !CastAudio.needsSession else { return }
+        let session = AVAudioSession.sharedInstance()
+        do {
+            // First, because without mixing an active session would silence other apps.
+            if !CastAudio.isPlayingLocally {
+                try session.setActive(false, options: .notifyOthersOnDeactivation)
+            }
+            // What PlaybackViewModel set when the app started.
+            try session.setCategory(.playback, mode: .moviePlayback)
+        } catch {
+            serverLog.error("audio session not restored: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// One second of silence as a WAV file: mono, 8 bits, 8000 samples.

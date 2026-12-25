@@ -44,6 +44,9 @@ public final class RemotePlaybackController {
     /// The load, by its number, that is on its way to the screen. The same video can be loaded twice.
     private var pendingLoad: Int?
     private var session: (any RemotePlaybackSession)?
+    /// The last disconnect, and from which screen. Reconnecting to that one waits for it, or the
+    /// old session's stop would end the new one's video.
+    private var teardown: (screen: String, task: Task<Void, Never>)?
     private var eventTask: Task<Void, Never>?
     /// Goes up when an attempt to connect starts or a connection ends, which makes older attempts void.
     private var attempt = 0
@@ -141,6 +144,7 @@ public final class RemotePlaybackController {
         youTubeAppConnection = youTubeApp
         let current = attempt
         await previous?.disconnect()
+        if let teardown, teardown.screen == name { await teardown.task.value }
         guard attempt == current else { return false }
         var new: (any RemotePlaybackSession)?
         do {
@@ -181,17 +185,20 @@ public final class RemotePlaybackController {
 
     /// Stops the video on the screen, then disconnects.
     public func disconnect() {
-        let session = session
-        let previous = lastSend
+        let (session, screen, previous) = (session, screenName, lastSend)
         reset()
         message = nil
-        guard let session else { return }
-        // Stop goes last, or a video that is still on its way would start after it.
-        lastSend = Task {
+        guard let session, let screen else { return }
+        // A video that is still on its way is no longer wanted.
+        previous?.cancel()
+        // Stop goes last, or that video could start after it.
+        let task = Task {
             await previous?.value
             await session.send(.stop)
             await session.disconnect()
         }
+        teardown = (screen, task)
+        lastSend = task
     }
 
     private func reset() {
@@ -340,7 +347,13 @@ public final class RemotePlaybackController {
         let previous = lastSend
         let load = loadCount
         lastSend = Task {
-            await previous?.value
+            // Cancelling the last command cancels all that are still waiting.
+            await withTaskCancellationHandler {
+                await previous?.value
+            } onCancel: {
+                previous?.cancel()
+            }
+            guard !Task.isCancelled else { return }
             let isDelivered = await session.send(command)
             if case .load(let videoId, _) = command, self.session === session {
                 finishLoad(load, of: videoId, isDelivered: isDelivered)

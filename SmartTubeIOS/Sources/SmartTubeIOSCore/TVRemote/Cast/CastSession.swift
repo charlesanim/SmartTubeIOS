@@ -155,6 +155,7 @@ public actor CastSession: RemotePlaybackSession {
         do {
             guard let host = await channel.localHost() else { throw CastError.connectionLost }
             let (stream, url) = try await servedStream(for: videoId, host: host)
+            try Task.checkCancellation()
             guard !isEnded, let app else { throw CastError.connectionLost }
 
             var metadata: [String: Any] = ["metadataType": 0, "title": stream.title]
@@ -185,6 +186,7 @@ public actor CastSession: RemotePlaybackSession {
         var lastError: any Error = CastError.noPlayableStream
         for find in source.streams(for: videoId) {
             guard !isEnded else { throw CastError.connectionLost }
+            try Task.checkCancellation()
             do {
                 let stream = try await find()
                 return (stream, try await server.serve(stream, host: host))

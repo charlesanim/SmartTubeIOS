@@ -24,6 +24,8 @@ struct TVRemoteView: View {
     /// Connecting or linking. Ends with the sheet, or it would take over the phone's video later.
     @State private var work: Task<Void, Never>?
     @State private var isLinking = false
+    /// Belongs to the sheet: the rows of a form come and go while it is open.
+    @State private var browser = CastBrowser()
 
     private var remote: RemotePlaybackController { playerState.remote }
 
@@ -43,7 +45,7 @@ struct TVRemoteView: View {
                 switch remote.phase {
                 case .disconnected:
                     CastPickerSection(
-                        isLinking: isLinking,
+                        browser: browser, isLinking: isLinking,
                         onPick: { device in connect { await remote.connect(to: device) } },
                         onPickYouTubeApp: { device in connect { await remote.connectToYouTubeApp(on: device) } })
                     TVPickerSections(
@@ -73,7 +75,11 @@ struct TVRemoteView: View {
                 }
             }
         }
+        .onChange(of: remote.phase == .disconnected, initial: true) { _, isPicking in
+            if isPicking { browser.start() } else { browser.stop() }
+        }
         .onDisappear {
+            browser.stop()
             if case .connecting = remote.phase { remote.disconnect() }
             work?.cancel()
         }
@@ -113,11 +119,10 @@ struct TVRemoteView: View {
 
 /// The Chromecasts and TVs with Google Cast on this Wi-Fi.
 private struct CastPickerSection: View {
+    let browser: CastBrowser
     let isLinking: Bool
     let onPick: (CastDevice) -> Void
     let onPickYouTubeApp: (CastDevice) -> Void
-
-    @State private var browser = CastBrowser()
 
     var body: some View {
         Section {
@@ -160,8 +165,6 @@ private struct CastPickerSection: View {
                 "Videos play without ads and travel through this phone, so keep it on this Wi-Fi and don't close the app."
             )
         }
-        .onAppear { browser.start() }
-        .onDisappear { browser.stop() }
     }
 }
 

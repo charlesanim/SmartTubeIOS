@@ -12,7 +12,9 @@ public func addHLSSegmentDurations(to playlist: String, isLive: Bool = false) ->
     let listsVariants = playlist.contains("#EXT-X-STREAM-INF") || playlist.contains("#EXT-X-MEDIA:")
     guard !listsVariants, !playlist.contains("#EXTINF") else { return playlist }
 
-    let lines = playlist.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+    let lines = playlist.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map {
+        $0.trimmingCharacters(in: .whitespaces)
+    }
     let segments = lines.filter { !$0.isEmpty && !$0.hasPrefix("#") }
     guard lines.first == "#EXTM3U", let first = segments.first else { return playlist }
 

@@ -31,7 +31,7 @@ enum CastPlaylist {
         }
 
         let audioRenditions = originalRenditions(in: lines)
-        let originalAudio = parseHLSAudioLanguages(from: playlist).first { $0.isOriginal }
+        let originalAudio = parseHLSAudioLanguages(from: lines.joined(separator: "\n")).first { $0.isOriginal }
         var result: [String] = []
         var skipsNextAddress = false
         var variants = 0
@@ -41,7 +41,8 @@ enum CastPlaylist {
                 guard !skipsNextAddress else { continue }
                 variants += 1
                 result.append(
-                    line.replacingOccurrences(of: #",SUBTITLES="[^"]*""#, with: "", options: .regularExpression))
+                    line.replacingOccurrences(
+                        of: #",SUBTITLES="[^"]*"|(?<=:)SUBTITLES="[^"]*",?"#, with: "", options: .regularExpression))
             } else if line.hasPrefix("#EXT-X-I-FRAME-STREAM-INF") || line.contains("TYPE=SUBTITLES") {
                 continue
             } else if isAudioRendition(line), !audioRenditions.contains(line) {
@@ -101,9 +102,10 @@ enum CastPlaylist {
     /// One rendition for every audio group: the original if it's marked, or else the default one.
     private static func originalRenditions(in lines: [String]) -> Set<String> {
         func rank(_ line: String) -> Int {
-            let tags = decodedHLSAudioTags(in: line) ?? ""
-            if tags.contains("original") { return 0 }
-            if tags.contains("dubbed") { return 3 }
+            let marks = [extractQuotedHLSAttribute("NAME", from: line), decodedHLSAudioTags(in: line)]
+                .compactMap { $0?.lowercased() }
+            if marks.contains(where: { $0.contains("dubbed") }) { return 3 }
+            if marks.contains(where: { $0.contains("original") }) { return 0 }
             return line.contains("DEFAULT=YES") ? 1 : 2
         }
         let groups = Dictionary(grouping: lines.filter(isAudioRendition)) {
@@ -136,7 +138,7 @@ public actor CastRelay {
     private var isLive = false
 
     public init() {
-        let session = URLSession(configuration: .ephemeral)
+        let session = URLSession(configuration: .ephemeral, delegate: YouTubeRedirects(), delegateQueue: nil)
         self.init(secret: UUID().uuidString, fetch: { try await session.data(for: $0) })
     }
 
@@ -235,10 +237,27 @@ public actor CastRelay {
                 base64Encoded: parts[2].replacingOccurrences(of: "-", with: "+").replacingOccurrences(
                     of: "_", with: "/")),
             let url = String(bytes: data, encoding: .utf8).flatMap(URL.init(string:)),
-            url.scheme == "https", let host = url.host, host.hasSuffix(".googlevideo.com")
+            Self.isYouTube(url)
         else { return nil }
         return (url, kind)
     }
+
+    /// Whether `url` leads to YouTube's video servers, the only ones the relay fetches from.
+    static func isYouTube(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host?.hasSuffix(".googlevideo.com") == true
+    }
+}
+
+/// Follows redirects only within YouTube's video servers. The others end in an error for the TV.
+private final class YouTubeRedirects: NSObject, URLSessionTaskDelegate {
+    // swiftlint:disable async_without_await
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        request.url.map(CastRelay.isYouTube) == true ? request : nil
+    }
+    // swiftlint:enable async_without_await
 }
 
 extension CastRelay.Response {
