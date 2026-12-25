@@ -166,6 +166,7 @@ struct AppSettingsMigrationTests {
         original.historyState = .disabled
         original.sponsorBlockEnabled = false
         original.deArrowEnabled = true
+        original.voteCountsEnabled = false
         original.iCloudSyncEnabled = true
         original.settingsVersion = 1
 
