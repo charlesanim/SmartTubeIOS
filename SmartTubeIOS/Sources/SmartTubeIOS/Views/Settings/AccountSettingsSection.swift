@@ -46,7 +46,11 @@ struct AccountSettingsSection: View {
             Text("Account")
         } footer: {
             if !auth.parkedAccounts.isEmpty {
+                #if os(tvOS)
+                Text("Select an account to switch to it. Press and hold to remove it.")
+                #else
                 Text("Tap an account to switch to it. Touch and hold it to remove it.")
+                #endif
             }
         }
     }

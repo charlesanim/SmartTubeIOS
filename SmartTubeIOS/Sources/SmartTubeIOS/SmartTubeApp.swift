@@ -54,6 +54,7 @@ struct SmartTubeApp: App {
                 .onChange(of: authService.accessToken, initial: true) { _, newToken in
                     Task {
                         await api.setAuthToken(newToken)
+                        await VideoPreloadCache.shared.setAuthToken(newToken)
                         await browseViewModel.updateAuthToken(newToken)
                     }
                 }

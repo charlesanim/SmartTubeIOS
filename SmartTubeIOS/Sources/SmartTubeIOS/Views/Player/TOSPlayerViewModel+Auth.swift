@@ -30,8 +30,13 @@ extension TOSPlayerViewModel {
         Task { await api.setAuthToken(token) }
         Task { await VideoPreloadCache.shared.setAuthToken(token) }
         // Any tracking URLs already fetched (or in-flight) may be stale/anonymous —
-        // mirrors PlaybackViewModel+Auth.swift's BUG-016 fix.
+        // mirrors PlaybackViewModel+Auth.swift's BUG-016 fix. The next checkpoint resolves them again.
+        trackingSessionTask?.cancel()
+        trackingSessionTask = nil
+        lastTrackingResolveFailureAt = nil
         tracker.setTrackingURLs(nil)
+        // Signed out, or switching accounts.
+        if token == nil { likeDislike.setLikeStatus(.none) }
     }
 
     /// Propagates the YouTube.com SAPISID cookie so WEB_CREATOR requests use

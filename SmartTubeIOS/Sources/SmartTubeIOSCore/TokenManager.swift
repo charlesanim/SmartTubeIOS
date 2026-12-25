@@ -125,6 +125,20 @@ public actor TokenManager {
         continuation?.yield(.refreshed(token: access, expiresAt: expiry))
     }
 
+    /// Replaces everything about the active account. The old account's values are deleted first,
+    /// so quitting midway can't leave one account's tokens next to another one's ID.
+    public func setAccount(_ account: ParkedAccount, access: String?, expiry: Date?) {
+        sapisid = nil
+        deleteFromKeychain()
+        // First, because launch reconciliation recognizes the account by it.
+        Self.kcSet(service: service, key: "st_refresh_token", value: account.refreshToken)
+        setGaiaId(account.gaiaId)
+        setPageId(account.pageId)
+        setToken(
+            access: access, refresh: account.refreshToken, expiry: expiry, accountName: account.name,
+            avatarURL: account.avatarURL)
+    }
+
     /// Persists the SAPISID cookie to Keychain so it survives app restarts and
     /// is available on the next launch without requiring a fresh cookie exchange.
     public func setSAPISID(_ value: String?) {
@@ -192,13 +206,19 @@ public actor TokenManager {
     }
 
     static func kcSet(service: String, key: String, value: String?) {
-        let deleteQuery: [CFString: Any] = [
+        guard let value, let data = value.data(using: .utf8) else { return kcDelete(service: service, key: key) }
+        // Updating in place never leaves a moment without a value.
+        let itemQuery: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
             kSecAttrAccount: key,
         ]
-        SecItemDelete(deleteQuery as CFDictionary)
-        guard let value, let data = value.data(using: .utf8) else { return }
+        let changes: [CFString: Any] = [
+            kSecValueData: data,
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        guard SecItemUpdate(itemQuery as CFDictionary, changes as CFDictionary) != errSecSuccess else { return }
+        SecItemDelete(itemQuery as CFDictionary)
         let addQuery: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,

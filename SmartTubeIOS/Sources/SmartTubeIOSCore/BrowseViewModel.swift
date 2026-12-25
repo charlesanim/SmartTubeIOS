@@ -309,11 +309,8 @@ public final class BrowseViewModel {
             // Signed in — reload everything
             loadContent(refresh: true, source: "updateAuthToken")
         } else if wasAuthenticated {
-            // Signed out — reload auth-gated sections to show local content instead
-            let authSections: Set<BrowseSection.SectionType> = [.subscriptions, .channels]
-            if authSections.contains(currentSection.type) {
-                loadContent(refresh: true, source: "updateAuthToken.signOut")
-            }
+            // Signed out, or switching accounts — any section may show the old account's content
+            loadContent(refresh: true, source: "updateAuthToken.signOut")
         }
     }
 
