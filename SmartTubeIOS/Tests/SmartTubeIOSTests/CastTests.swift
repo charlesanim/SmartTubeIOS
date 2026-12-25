@@ -239,6 +239,16 @@ private actor FakeDevice: CastChannel {
     }
 }
 
+/// A device that accepts the connection and never says anything.
+private actor SilentDevice: CastChannel {
+    private let messages = AsyncStream<CastMessage>.makeStream()
+
+    func open() -> AsyncStream<CastMessage> { messages.stream }
+    func send(_ message: CastMessage) {}
+    func close() { messages.continuation.finish() }
+    func localHost() -> String? { nil }
+}
+
 private struct FakeSource: CastStreamSource, CastMediaServer {
     func stream(for videoId: String) throws -> CastStream {
         guard videoId != "bad", let url = URL(string: "https://manifest.googlevideo.com/\(videoId)") else {
@@ -358,7 +368,10 @@ struct CastSessionTests {
             try await CastScreenIDReader.screenID(over: FakeDevice(launches: false), sleep: never)
         }
         await #expect(throws: CastError.timedOut) {
-            try await CastScreenIDReader.screenID(over: FakeDevice(), sleep: { _ in })
+            try await CastScreenIDReader.screenID(over: SilentDevice()) { duration in
+                // Only the timeout passes. An instant retry interval would loop without ever pausing.
+                if duration != CastScreenIDReader.timeout { try await never(duration) }
+            }
         }
     }
 }
