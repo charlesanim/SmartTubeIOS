@@ -49,6 +49,8 @@ jobs:
 
   # Separate from `gate` so formatting problems don't hide compile and test results.
   style:
+    needs: [gate, ipa]  # last in line: macOS runners are scarce
+    if: ${{ !cancelled() }}
     runs-on: macos-26
     timeout-minutes: 15
     steps:
