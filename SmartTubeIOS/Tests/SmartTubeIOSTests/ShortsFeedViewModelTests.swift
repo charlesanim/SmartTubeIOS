@@ -395,6 +395,23 @@ struct ShortsFeedViewModelTests {
         #expect(vm.metadata["a"]?.isSubscribed == true)
     }
 
+    @Test("A Short without metadata takes the subscribe state from another Short of its channel")
+    func subscriptionKnownFromAnotherShort() async {
+        let provider = FakeShortsProvider()
+        provider.metadataResult = .success(
+            ShortMetadata(videoId: "a", title: "", channelTitle: "@chan", channelId: "UC1", isSubscribed: true))
+        let videos = ["a", "b"].map {
+            Video(id: $0, title: "", channelTitle: "@chan", channelId: "UC1", isShort: true)
+        }
+        let vm = ShortsFeedViewModel(source: .list(videos, startIndex: 0), provider: provider)
+        await vm.loadMetadata(for: "a", signedIn: true)
+
+        #expect(vm.displayMetadata(for: videos[1]).isSubscribed)
+        await vm.toggleSubscription(videoId: "b", signedIn: true)
+        #expect(provider.subscriptionCalls == ["unsubscribe UC1"])
+        #expect(vm.metadata["a"]?.isSubscribed == false)
+    }
+
     @Test("Taps that return to the choice of a failed request are sent again")
     func tapsBackDuringFailingLike() async {
         let provider = FakeShortsProvider()

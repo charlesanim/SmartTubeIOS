@@ -162,7 +162,7 @@ public final class ShortsFeedViewModel {
         var known = ShortMetadata(
             videoId: video.id, title: video.title, channelTitle: video.channelTitle, channelId: video.channelId)
         known.likeStatus = likeChanges[video.id] ?? .none
-        if let channelId = video.channelId { known.isSubscribed = subscriptionChanges[channelId] ?? false }
+        if let channelId = video.channelId { known.isSubscribed = knownSubscription(to: channelId) ?? false }
         return known
     }
 
@@ -193,13 +193,14 @@ public final class ShortsFeedViewModel {
         guard let channelId = current.channelId else { return }
         let subscribe = !current.isSubscribed
         let previousChange = subscriptionChanges[channelId]
+        let isAssumed = knownSubscription(to: channelId) == nil
         updateSubscription(channelId: channelId, to: subscribe)
         if let pending = pendingSubscriptions[channelId] {
             pending.choose(subscribe)
             return
         }
         let pending = PendingChange(
-            from: current.isSubscribed, isAssumed: metadata[videoId] == nil && previousChange == nil, to: subscribe)
+            from: current.isSubscribed, isAssumed: isAssumed, to: subscribe)
         pendingSubscriptions[channelId] = pending
         defer { pendingSubscriptions[channelId] = nil }
         let error = await pending.send(isSameAccount: isSameAccount) { subscribe in
@@ -442,6 +443,12 @@ public final class ShortsFeedViewModel {
         applyLikeStatus(pending.confirmed, to: videoId)
         // Without an earlier change, metadata still to come has the real status.
         if !pending.wasSent { likeChanges[videoId] = previousChange }
+    }
+
+    /// The subscribe state from a change made here or from the metadata of any Short of the
+    /// channel; nil if there is neither.
+    private func knownSubscription(to channelId: String) -> Bool? {
+        subscriptionChanges[channelId] ?? metadata.values.first { $0.channelId == channelId }?.isSubscribed
     }
 
     /// Every Short from the same channel shares the subscribe state.
