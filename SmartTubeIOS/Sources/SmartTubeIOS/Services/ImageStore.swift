@@ -105,7 +105,7 @@ final class ImageStore {
             }
         }
         if missing.contains(url) { return nil }
-        if let load = loads[url] { return await load.value.image }
+        if let load = loads[url] { return image(from: await load.value, for: url) }
 
         let file = file(for: url)
         let load = Task { [maxPixels, download] in
@@ -115,12 +115,18 @@ final class ImageStore {
         let loaded = await load.value
         loads[url] = nil
         if loaded.isMissing { missing.insert(url) }
-        guard let image = loaded.image else { return nil }
+        guard let image = loaded.image else { return self.image(from: loaded, for: url) }
         remember(image, for: url)
         if isLive { liveCreated[url] = loaded.created }
         markUsed(file, bytes: loaded.bytes)
         deleteLeastRecentlyUsed()
         return image
+    }
+
+    /// The loaded picture, or the one in memory if the download failed. The disk may have no
+    /// copy, as with the limit set to 0.
+    private func image(from loaded: Loaded, for url: URL) -> CGImage? {
+        loaded.image ?? (loaded.isMissing ? nil : imageInMemory(url))
     }
 
     func isOnDisk(_ url: URL) -> Bool {

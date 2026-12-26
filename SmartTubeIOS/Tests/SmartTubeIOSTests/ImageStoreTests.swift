@@ -115,6 +115,19 @@ struct ImageStoreTests {
         }
     }
 
+    @Test("the picture of a live stream stays when a refresh fails and nothing is kept on disk")
+    func keepsLiveWhenRefreshFails() async {
+        await withDirectory { directory in
+            let server = Server(.data(Self.png))
+            let store = makeStore(directory, capacity: 0, maxAge: 0, server: server)
+            #expect(await store.load(url("hq720_live.jpg")) != nil)
+            #expect(!store.isOnDisk(url("hq720_live.jpg")))
+            await server.respond(with: .failed)
+            #expect(await store.load(url("hq720_live.jpg")) != nil)
+            #expect(await server.requests == 2)
+        }
+    }
+
     @Test("a picture the server does not have is asked for once, a failed one again")
     func remembersMissing() async {
         await withDirectory { directory in
