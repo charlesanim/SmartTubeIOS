@@ -58,19 +58,6 @@ public struct WatchPageInfo: Sendable, Codable, Equatable {
     }
 }
 
-// MARK: - Comment
-
-/// A single top-level YouTube comment returned by the `/next` continuation endpoint.
-public struct Comment: Sendable, Identifiable {
-    public let id: String
-    public let author: String
-    public let authorAvatarURL: URL?
-    public let text: String
-    public let likeCount: String
-    public let publishedTime: String
-    public let isLiked: Bool
-}
-
 // MARK: - EndCard
 
 /// A YouTube end-screen card shown in the final seconds of a video.

@@ -26,6 +26,15 @@ enum LiveChatParser {
         )
     }
 
+    /// Reads the answer to a sent message. Throws unless it contains the message.
+    static func sent(from response: JSON) throws -> [LiveChatEvent] {
+        let events = (response["actions"] as? [JSON] ?? []).compactMap(event(from:))
+        guard events.contains(where: { if case .message = $0 { true } else { false } }) else {
+            throw PublicPostError.unsuccessful(response)
+        }
+        return events
+    }
+
     /// Continuations arrive under a key that names their kind (timed, invalidation, reload);
     /// all of them hold the same fields.
     private static func continuation(in chat: JSON) -> (token: String, timeoutMs: Int?)? {

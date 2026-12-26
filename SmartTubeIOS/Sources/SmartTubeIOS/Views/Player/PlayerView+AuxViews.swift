@@ -111,23 +111,35 @@ struct RelatedVideosView: View {
 // MARK: - CommentRowView
 
 struct CommentRowView: View {
+    private static let avatarSize: CGFloat = 36
+    private static let avatarSpacing: CGFloat = 10
+    /// Where the text starts, for content that lines up below it.
+    static let textInset = avatarSize + avatarSpacing
+
     let comment: Comment
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: Self.avatarSpacing) {
             AsyncImage(url: comment.authorAvatarURL) { image in
                 image.resizable().scaledToFill()
             } placeholder: {
                 Circle().fill(Color.secondary.opacity(0.3))
             }
-            .frame(width: 36, height: 36)
+            .frame(width: Self.avatarSize, height: Self.avatarSize)
             .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 4) {
+                if comment.isPinned {
+                    Label("Pinned", systemImage: AppSymbol.pin)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 HStack(spacing: 6) {
                     Text(comment.author)
                         .font(.caption)
                         .fontWeight(.semibold)
+                        .padding(.horizontal, comment.isCreator ? 6 : 0)
+                        .background(Color.secondary.opacity(comment.isCreator ? 0.3 : 0), in: Capsule())
                     Text(comment.publishedTime)
                         .font(.caption)
                         .foregroundStyle(.secondary)
