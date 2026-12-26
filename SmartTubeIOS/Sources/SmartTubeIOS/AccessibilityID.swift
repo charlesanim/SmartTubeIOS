@@ -2,6 +2,9 @@
 enum AccessibilityID {
     enum Settings {
         static let voteCountsToggle = "settings.voteCountsToggle"
+        static let learnMoreButton = "settings.learnMoreButton"
+        /// The row that opens a page of Settings.
+        static func page(_ name: String) -> String { "settings.page.\(name)" }
         static let channelLink = "settings.channelLink"
         static let addAccountButton = "settings.addAccountButton"
         static let signInButton = "settings.signInButton"
