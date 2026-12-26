@@ -43,15 +43,8 @@
 	<array>
 		<string>_googlecast._tcp</string>
 	</array>
-	<!-- Downloading is compiled out (App Store guideline 5.2.3). When building with
-	     ENABLE_DOWNLOADS, restore these keys:
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>SmartTube needs access to save downloaded videos to your Photos library.</string>
-	<key>NSSupportsLiveActivities</key>
-	<true/>
-	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
-	<true/>
-	-->
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

@@ -199,9 +199,9 @@ public struct AppSettings: Codable {
     public var useTOSPlayerOnIOS: Bool
 
     // MARK: Schema version
-    /// Persisted schema version. Starts at 1 for newly stored settings.
+    /// Persisted schema version, `currentVersion` for new settings.
     /// Old JSON lacking this key decodes as 0, signalling a pre-migration store.
-    /// Increment when a breaking schema change requires a migration step.
+    /// Increment `currentVersion` when a change needs a step in `migrate()`.
     public var settingsVersion: Int
 
     // MARK: Types
@@ -273,7 +273,7 @@ public struct AppSettings: Codable {
         playbackSpeed = 1.0
         autoplayEnabled = true
         subtitlesLanguage = nil
-        backgroundPlaybackEnabled = false
+        backgroundPlaybackEnabled = Self.playsInBackgroundByDefault
         landscapeAlwaysPlay = false
         pipEnabled = true
         miniPlayerEnabled = true
@@ -337,7 +337,7 @@ public struct AppSettings: Codable {
         useTOSPlayerOnMac = false
         #endif
         useTOSPlayerOnIOS = false
-        settingsVersion = 1
+        settingsVersion = Self.currentVersion
     }
 }
 
@@ -361,6 +361,24 @@ private extension KeyedDecodingContainer {
 }
 
 extension AppSettings {
+    static let currentVersion = 2
+
+    /// On an iPhone a video goes on when the phone locks. Leaving the app on Apple TV or a Mac isn't the same.
+    static var playsInBackgroundByDefault: Bool {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
+    }
+
+    /// Brings settings that an earlier version saved up to date. Call it once, after decoding.
+    public mutating func migrate() {
+        // Before version 2, background playback was off by default, and saved as such.
+        if settingsVersion < 2, Self.playsInBackgroundByDefault { backgroundPlaybackEnabled = true }
+        settingsVersion = max(settingsVersion, Self.currentVersion)
+    }
+
     // Explicit CodingKeys keep JSON key names stable even if Swift property names change.
     enum CodingKeys: String, CodingKey {
         case settingsVersion

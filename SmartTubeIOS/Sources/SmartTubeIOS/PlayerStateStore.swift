@@ -101,9 +101,13 @@ public final class PlayerStateStore {
     /// The TV this phone controls, if any. PlayerRouter sends videos there while one is connected.
     public let remote: RemotePlaybackController
 
+    /// Here because every view that offers downloads can reach this store.
+    public let downloads: VideoDownloadService
+
     // MARK: - Init
 
     public init(api: InnerTubeAPI, settingsStore: SettingsStore) {
+        self.downloads = VideoDownloadService(api: api) { settingsStore.settings.preferredQuality.maxHeight ?? 1080 }
         let vm = PlaybackViewModel(api: api)
         self.vm = vm
         let hostView = PersistentPlayerHostView()

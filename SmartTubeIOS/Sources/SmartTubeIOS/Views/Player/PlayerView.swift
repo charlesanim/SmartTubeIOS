@@ -47,12 +47,6 @@ public struct PlayerView: View {
     @State var slideOffset: CGFloat = 0
     @State var isTransitioning = false
     @State var channelDestination: ChannelDestination?
-    #if !os(tvOS)
-    #if ENABLE_DOWNLOADS
-    @State var downloadService: VideoDownloadService
-    #endif
-    @State var downloadAlertItem: DownloadAlertItem?
-    #endif
     #if os(iOS)
     @State var pipController: AVPictureInPictureController?
     @State var pipDelegate: PiPDelegate?
@@ -128,11 +122,6 @@ public struct PlayerView: View {
         self.video = video
         #if !os(iOS)
         _vm = State(initialValue: PlaybackViewModel(api: api))
-        #endif
-        #if !os(tvOS)
-        #if ENABLE_DOWNLOADS
-        _downloadService = State(initialValue: VideoDownloadService(api: api))
-        #endif
         #endif
     }
 

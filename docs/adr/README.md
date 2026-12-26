@@ -15,3 +15,4 @@ with new evidence. Each ADR is ≤ 40 lines and uses `template.md`'s MADR-minima
 | [0008](0008-standby-swap-disabled.md) | Shorts standby-swap "instant swipe" promotion is permanently disabled | accepted |
 | [0009](0009-docs-live-with-code.md) | Non-secret docs live in the public repo, with code | accepted |
 | [0010](0010-direct-player-default-on-ios.md) | The AVPlayer pipeline is the default player on iOS in this fork | accepted |
+| [0011](0011-downloads-and-background-play-on-ios.md) | Downloads are built in, and background playback is on, on iOS in this fork | accepted |
