@@ -126,6 +126,14 @@ public struct AppSettings: Codable {
     /// Persists across sessions and syncs via iCloud when `iCloudSyncEnabled` is true.
     public var blockedChannels: [String: String]
 
+    // MARK: New video alerts
+    /// When `true`, the app checks subscriptions in the background and notifies about new videos (iOS).
+    public var newVideoAlertsEnabled: Bool
+    /// Shorts are left out by default. Has no effect while `hideShorts` is on.
+    public var newVideoAlertsIncludeShorts: Bool
+    /// Subscribed channels that don't alert. Key = channelId, value = channel title.
+    public var newVideoAlertsMutedChannels: [String: String]
+
     /// Convenience: the set of categories whose action is not `.nothing`.
     /// Passed to `SponsorBlockService.fetchSegments` so we only fetch relevant segments.
     public var activeSponsorCategories: Set<SponsorSegment.Category> {
@@ -312,6 +320,9 @@ public struct AppSettings: Codable {
         sponsorBlockMinSegmentDuration = 0
         sponsorBlockExcludedChannels = [:]
         blockedChannels = [:]
+        newVideoAlertsEnabled = false
+        newVideoAlertsIncludeShorts = false
+        newVideoAlertsMutedChannels = [:]
         preferredAudioLanguage = nil
         preferredCaptionLanguage = nil
         deArrowEnabled = false
@@ -392,6 +403,9 @@ extension AppSettings {
         case sponsorBlockMinSegmentDuration
         case sponsorBlockExcludedChannels
         case blockedChannels
+        case newVideoAlertsEnabled
+        case newVideoAlertsIncludeShorts
+        case newVideoAlertsMutedChannels
         case preferredAudioLanguage
         case preferredCaptionLanguage
         case deArrowEnabled
@@ -461,6 +475,12 @@ extension AppSettings {
         sponsorBlockExcludedChannels = c.safeDecode(
             [String: String].self, forKey: .sponsorBlockExcludedChannels, default: d.sponsorBlockExcludedChannels)
         blockedChannels = c.safeDecode([String: String].self, forKey: .blockedChannels, default: d.blockedChannels)
+        newVideoAlertsEnabled = c.safeDecode(
+            Bool.self, forKey: .newVideoAlertsEnabled, default: d.newVideoAlertsEnabled)
+        newVideoAlertsIncludeShorts = c.safeDecode(
+            Bool.self, forKey: .newVideoAlertsIncludeShorts, default: d.newVideoAlertsIncludeShorts)
+        newVideoAlertsMutedChannels = c.safeDecode(
+            [String: String].self, forKey: .newVideoAlertsMutedChannels, default: d.newVideoAlertsMutedChannels)
         preferredAudioLanguage = c.safeDecode(
             String?.self, forKey: .preferredAudioLanguage, default: d.preferredAudioLanguage)
         preferredCaptionLanguage = c.safeDecode(

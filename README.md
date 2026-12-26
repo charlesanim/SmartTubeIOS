@@ -45,6 +45,7 @@ Inspired by the original [SmartTube Android app](https://github.com/yuliskov/Sma
 ### Content & Feeds
 - Home, Subscriptions, Shorts, History, Search, Playlists, Library
 - Local subscriptions — follow channels without a Google account
+- New-video alerts for subscribed channels, with a switch per channel (iOS; checked in the background, so they can arrive late)
 - RSS channel feeds with background refresh and deduplication
 - iCloud sync for subscriptions, watch state, queue, and RSS feeds
 - Video publish date shown in search results and feed cards

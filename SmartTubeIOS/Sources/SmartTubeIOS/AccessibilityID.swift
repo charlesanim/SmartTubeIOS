@@ -8,6 +8,13 @@ enum AccessibilityID {
         static let signOutButton = "settings.signOutButton"
         static let parkedAccountRow = "settings.parkedAccountRow"
         static let playOnTVButton = "settings.playOnTVButton"
+        static let newVideoAlertsToggle = "settings.newVideoAlertsToggle"
+        static let newVideoAlertsShortsToggle = "settings.newVideoAlertsShortsToggle"
+        static let newVideoAlertsChannelsLink = "settings.newVideoAlertsChannelsLink"
+    }
+
+    enum Channel {
+        static let newVideoAlertsButton = "channel.newVideoAlertsButton"
     }
 
     enum Player {

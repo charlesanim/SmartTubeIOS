@@ -132,6 +132,7 @@ public struct HomeView: View {
                 visibleSections.first { $0.type == type }
                 ?? BrowseSection(id: type.rawValue, title: type.defaultTitle, type: type)
         }
+        .onChange(of: shownSubscriptionIDs) { _, ids in NewVideoAlerts.shared.markSeen(ids) }
         #endif
         .onChange(of: visibleSections) { _, newSections in
             if !newSections.contains(selectedSection), let first = newSections.first {
@@ -166,6 +167,14 @@ public struct HomeView: View {
             }
         }
     }
+
+    #if os(iOS)
+    /// The videos listed in the Subscriptions section, or none while another section is open.
+    private var shownSubscriptionIDs: [String] {
+        guard selectedSection.type == .subscriptions, sectionVM.currentSection.type == .subscriptions else { return [] }
+        return sectionVM.videoGroups.flatMap(\.videos).map(\.id)
+    }
+    #endif
 
     // MARK: - Chip bar
 

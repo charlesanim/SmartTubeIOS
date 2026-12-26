@@ -1,0 +1,204 @@
+import Foundation
+import Testing
+
+@testable import SmartTubeIOSCore
+
+@Suite("New Video Alerts")
+@MainActor
+struct NewVideoAlertTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private let account = NewVideoAlertChecker.Source.account(id: "a")
+
+    private func makeStore(_ suite: String = "test-alerts-\(UUID().uuidString)") -> NewVideoAlertStore {
+        NewVideoAlertStore(suiteName: suite)
+    }
+
+    private func makeVideo(
+        _ id: String, hoursAgo: Double? = 1, upcoming: Bool = false, short: Bool = false, channel: String? = "UC1",
+        progress: Double? = nil
+    ) -> Video {
+        Video(
+            id: id, title: "Title \(id)", channelTitle: "Channel", channelId: channel,
+            publishedAt: hoursAgo.map { now.addingTimeInterval(-$0 * 3_600) },
+            isUpcoming: upcoming, isShort: short, watchProgress: progress)
+    }
+
+    private func check(_ store: NewVideoAlertStore, _ feed: [Video], source: String = "a", after: Double = 0) async
+        -> [String]
+    {
+        await store.recordCheck(feed: feed, source: source, now: now.addingTimeInterval(after)).map(\.id)
+    }
+
+    // MARK: Store
+
+    @Test("The first check only sets the baseline")
+    func baseline() async {
+        let store = makeStore()
+        #expect(await check(store, [makeVideo("a")]).isEmpty)
+        #expect(await check(store, [makeVideo("b"), makeVideo("a")], after: 60) == ["b"])
+        #expect(await check(store, [makeVideo("b"), makeVideo("a")], after: 120).isEmpty)
+    }
+
+    @Test("Seen videos survive a relaunch")
+    func persistence() async {
+        let suite = "test-alerts-\(UUID().uuidString)"
+        _ = await check(makeStore(suite), [makeVideo("a")])
+        #expect(await check(makeStore(suite), [makeVideo("b"), makeVideo("a")], after: 60) == ["b"])
+    }
+
+    @Test("Switching accounts sets a new baseline")
+    func accountSwitch() async {
+        let store = makeStore()
+        _ = await check(store, [makeVideo("a")])
+        #expect(await check(store, [makeVideo("b")], source: "other").isEmpty)
+        #expect(await check(store, [makeVideo("c"), makeVideo("b")], source: "other") == ["c"])
+    }
+
+    @Test("An empty feed doesn't become the baseline")
+    func emptyFeed() async {
+        let store = makeStore()
+        #expect(await check(store, []).isEmpty)
+        #expect(await check(store, [makeVideo("a")]).isEmpty)
+    }
+
+    @Test("Older videos of a newly followed channel don't alert")
+    func oldVideos() async {
+        let store = makeStore()
+        _ = await check(store, [makeVideo("a")])
+        let feed = [makeVideo("old", hoursAgo: 72), makeVideo("live", hoursAgo: nil), makeVideo("new", hoursAgo: 2)]
+        #expect(await check(store, feed) == ["live", "new"])
+    }
+
+    @Test("After a long gap, everything since the last check alerts")
+    func longGap() async {
+        let store = makeStore()
+        _ = await check(store, [makeVideo("a")])
+        let threeDays: Double = 72 * 3_600
+        #expect(await check(store, [makeVideo("b", hoursAgo: -10)], after: threeDays) == ["b"])
+    }
+
+    @Test("A scheduled video alerts once it is out")
+    func upcoming() async {
+        let store = makeStore()
+        _ = await check(store, [makeVideo("a"), makeVideo("p", upcoming: true)])
+        #expect(await check(store, [makeVideo("p", upcoming: true), makeVideo("a")]).isEmpty)
+        #expect(await check(store, [makeVideo("p", hoursAgo: nil), makeVideo("a")]) == ["p"])
+    }
+
+    @Test("Videos seen in the app don't alert")
+    func markSeen() async {
+        let store = makeStore()
+        await store.markSeen(["x"])  // ignored: no baseline yet
+        _ = await check(store, [makeVideo("a")])
+        await store.markSeen(["b"])
+        #expect(await check(store, [makeVideo("c"), makeVideo("b"), makeVideo("x")]) == ["c", "x"])
+    }
+
+    @Test("The list of seen videos stays bounded")
+    func boundedHistory() async {
+        let store = makeStore()
+        _ = await check(store, (0..<2_500).map { makeVideo("v\($0)") })
+        _ = await check(store, [makeVideo("new")])
+        #expect(await store.encodedValue().seenIDs.count == NewVideoAlertStore.retainedOldIDs + 1)
+    }
+
+    // MARK: Checker
+
+    private func makeChecker() -> NewVideoAlertChecker {
+        NewVideoAlertChecker(
+            store: makeStore(), localStore: LocalSubscriptionStore(suiteName: "test-alerts-\(UUID().uuidString)"),
+            localFeed: LocalSubscriptionFeedService())
+    }
+
+    private func newVideos(_ videos: [Video], settings: AppSettings) async throws -> [String] {
+        let api = MockInnerTubeAPI()
+        let checker = makeChecker()
+        api.subscriptionsResult = VideoGroup(title: "Subs", videos: [makeVideo("base")])
+        _ = try await checker.check(source: account, api: api, settings: settings, now: now)
+        api.subscriptionsResult = VideoGroup(title: "Subs", videos: videos)
+        return try await checker.check(source: account, api: api, settings: settings, now: now).map(\.id)
+    }
+
+    @Test("Muted and blocked channels, Shorts and started videos are left out")
+    func filters() async throws {
+        var settings = AppSettings()
+        settings.newVideoAlertsMutedChannels = ["UCmuted": "Muted"]
+        settings.blockedChannels = ["UCblocked": "Blocked"]
+        let videos = [
+            makeVideo("ok"), makeVideo("muted", channel: "UCmuted"), makeVideo("blocked", channel: "UCblocked"),
+            makeVideo("short", short: true), makeVideo("started", progress: 0.4),
+        ]
+        #expect(try await newVideos(videos, settings: settings) == ["ok"])
+    }
+
+    @Test("A muted channel is recognised by name when the feed has no channel ID")
+    func mutedByName() async throws {
+        var settings = AppSettings()
+        settings.newVideoAlertsMutedChannels = ["UC1": "Channel"]
+        #expect(try await newVideos([makeVideo("v", channel: nil)], settings: settings).isEmpty)
+    }
+
+    @Test("Shorts alert only when included and not hidden")
+    func shorts() async throws {
+        var settings = AppSettings()
+        settings.newVideoAlertsIncludeShorts = true
+        #expect(try await newVideos([makeVideo("s", short: true)], settings: settings) == ["s"])
+        settings.hideShorts = true
+        #expect(try await newVideos([makeVideo("s", short: true)], settings: settings).isEmpty)
+    }
+
+    @Test("A failed fetch throws and keeps the baseline")
+    func failedFetch() async throws {
+        let api = MockInnerTubeAPI()
+        let checker = makeChecker()
+        api.subscriptionsResult = VideoGroup(title: "Subs", videos: [makeVideo("a")])
+        _ = try await checker.check(source: account, api: api, settings: AppSettings(), now: now)
+        api.errorToThrow = URLError(.notConnectedToInternet)
+        await #expect(throws: URLError.self) {
+            try await checker.check(source: account, api: api, settings: AppSettings(), now: now)
+        }
+        api.errorToThrow = nil
+        api.subscriptionsResult = VideoGroup(title: "Subs", videos: [makeVideo("b"), makeVideo("a")])
+        let videos = try await checker.check(source: account, api: api, settings: AppSettings(), now: now)
+        #expect(videos.map(\.id) == ["b"])
+    }
+
+    // MARK: Content
+
+    @Test("Each alert names the channel and opens its video")
+    func content() throws {
+        var video = makeVideo("abc")
+        let alert = try #require(NewVideoAlertContent.alerts(for: [video]).first)
+        #expect(alert.title == "Channel")
+        #expect(alert.body == "Title abc")
+        #expect(alert.route == .video(id: "abc"))
+        #expect(alert.threadID == "UC1")
+        video.isLive = true
+        #expect(NewVideoAlertContent.alerts(for: [video]).first?.body == "Live now: Title abc")
+    }
+
+    @Test("Many new videos share one summary alert")
+    func summary() {
+        let five = (0..<5).map { makeVideo("v\($0)") }
+        #expect(NewVideoAlertContent.alerts(for: five).count == 5)
+        let alerts = NewVideoAlertContent.alerts(for: five + [makeVideo("v5"), makeVideo("v6")])
+        #expect(alerts.count == 6)
+        #expect(alerts.last?.body == "2 more new videos")
+        #expect(alerts.last?.route == .section(.subscriptions))
+    }
+
+    // MARK: Settings
+
+    @Test("Settings round-trip, and older settings leave alerts off")
+    func settings() throws {
+        var settings = AppSettings()
+        settings.newVideoAlertsEnabled = true
+        settings.newVideoAlertsIncludeShorts = true
+        settings.newVideoAlertsMutedChannels = ["UC1": "Channel"]
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+        #expect(decoded.newVideoAlertsEnabled)
+        #expect(decoded.newVideoAlertsIncludeShorts)
+        #expect(decoded.newVideoAlertsMutedChannels == ["UC1": "Channel"])
+        #expect(try !JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8)).newVideoAlertsEnabled)
+    }
+}
