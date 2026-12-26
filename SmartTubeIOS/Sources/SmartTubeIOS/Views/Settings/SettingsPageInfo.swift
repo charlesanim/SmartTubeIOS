@@ -182,7 +182,7 @@ struct SettingsPageInfoView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .accessibilityIdentifier("settings.info.doneButton")
+                        .accessibilityIdentifier(AccessibilityID.Settings.infoDoneButton)
                 }
             }
         }

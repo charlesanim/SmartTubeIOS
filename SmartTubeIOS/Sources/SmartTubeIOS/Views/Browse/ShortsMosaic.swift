@@ -46,7 +46,7 @@ struct ShortsMosaic: View {
                 if index < shorts.count {
                     let short = shorts[index]
                     ShortsCardView(video: short, corners: corners(index), onTap: { onSelect(short) })
-                        .accessibilityIdentifier("shorts.card.\(short.id)")
+                        .accessibilityIdentifier(AccessibilityID.Shorts.card(short.id))
                 }
             }
     }

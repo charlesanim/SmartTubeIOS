@@ -18,9 +18,54 @@ enum AccessibilityID {
         static let shortsSponsorBlockToggle = "settings.shortsSponsorBlockToggle"
         static let shortsFillScreenToggle = "settings.shortsFillScreenToggle"
         static let hideShortsTabToggle = "settings.hideShortsTabToggle"
+        static let thumbnailCacheLimitPicker = "settings.thumbnailCacheLimitPicker"
+        static let clearCacheButton = "settings.clearCacheButton"
+        static let infoDoneButton = "settings.info.doneButton"
+        static let seekBackRow = "settings.seekBackRow"
+        static let seekForwardRow = "settings.seekForwardRow"
+        static let endOfVideoPicker = "settings.endOfVideoPicker"
+        static let useTOSPlayerOnIOSToggle = "settings.useTOSPlayerOnIOSToggle"
+        static let preferredQualityPicker = "settings.preferredQualityPicker"
+        static let preferredAudioLanguageRow = "settings.preferredAudioLanguageRow"
+        static let preferH264Toggle = "settings.preferH264Toggle"
+        static let playbackSpeedSlider = "settings.playbackSpeedSlider"
+        static let clearLocalHistoryButton = "settings.clearLocalHistoryButton"
+        static let iCloudSyncToggle = "settings.iCloudSyncToggle"
+        static let themeRow = "settings.themeRow"
+        static let accentColorPicker = "settings.accentColorPicker"
+        static let thumbnailStylePicker = "settings.thumbnailStylePicker"
+        static let gridColumnsPortraitPicker = "settings.gridColumnsPortraitPicker"
+        static let gridColumnsLandscapePicker = "settings.gridColumnsLandscapePicker"
+        static let disableLiquidGlassToggle = "settings.disableLiquidGlassToggle"
+        static let hideShortsToggle = "settings.hideShortsToggle"
+        static let hideLiveShortsToggle = "settings.hideLiveShortsToggle"
+        static let hideVideoPremieresToggle = "settings.hideVideoPremieresToggle"
+        static let perDeviceRecommendationsToggle = "settings.perDeviceRecommendationsToggle"
+        static let hideWatchedVideosToggle = "settings.hideWatchedVideosToggle"
+        static let hideMostRelevantSectionToggle = "settings.hideMostRelevantSectionToggle"
+        static let hideWatchedThresholdStepper = "settings.hideWatchedThresholdStepper"
+        static let visibleSectionsLink = "settings.visibleSectionsLink"
+        static let sponsorBlockToggle = "settings.sponsorBlockToggle"
+        static let sponsorBlockExcludedChannels = "settings.sponsorBlockExcludedChannels"
+        static let setPINButton = "settings.setPINButton"
+        static let changePINButton = "settings.changePINButton"
+        static let removePINButton = "settings.removePINButton"
+        static let useTOSPlayerOnMacToggle = "settings.useTOSPlayerOnMacToggle"
+        static let disableAnalyticsToggle = "settings.disableAnalyticsToggle"
+        static let sendDiagnosticReportButton = "settings.sendDiagnosticReportButton"
+        static let resetAllButton = "settings.resetAllButton"
+        /// What SponsorBlock does with one kind of segment.
+        static func sponsorBlockAction(_ category: String) -> String { "settings.sponsorBlock.\(category)" }
+    }
+
+    enum VideoCard {
+        static func card(_ videoId: String) -> String { "video.card.\(videoId)" }
+        static let title = "video.card.title"
+        static let channelName = "video.card.channelName"
     }
 
     enum Shorts {
+        static func card(_ videoId: String) -> String { "shorts.card.\(videoId)" }
         static let tab = "shorts.tab"
         static let loadingCover = "shorts.loadingCover"
         static let controlsOverlay = "shorts.controlsOverlay"

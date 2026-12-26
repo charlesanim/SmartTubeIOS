@@ -516,7 +516,7 @@ public struct VideoCardView: View {
     private var titleText: some View {
         Text(displayTitle)
             .font(.subheadline.weight(.semibold))
-            .accessibilityIdentifier("video.card.title")
+            .accessibilityIdentifier(AccessibilityID.VideoCard.title)
     }
 
     /// Some playlist cards have neither text.
@@ -553,7 +553,7 @@ public struct VideoCardView: View {
                 userInfo: ["channelId": channelId, "channelTitle": video.channelTitle]
             )
         }
-        .accessibilityIdentifier("video.card.channelName")
+        .accessibilityIdentifier(AccessibilityID.VideoCard.channelName)
     }
 
     private var viewCountLabel: some View {

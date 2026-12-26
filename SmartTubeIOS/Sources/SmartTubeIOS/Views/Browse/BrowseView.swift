@@ -272,7 +272,7 @@ struct VideoGridSection: View {
                     VideoCardView(video: video, compact: true, onSelect: { onSelect(video) })
                         .padding(.horizontal)
                         .padding(.vertical, 6)
-                        .accessibilityIdentifier("video.card.\(video.id)")
+                        .accessibilityIdentifier(AccessibilityID.VideoCard.card(video.id))
                         .onAppear {
                             if video.id == videos.last?.id { loadMore?() }
                         }
@@ -283,7 +283,7 @@ struct VideoGridSection: View {
                         VideoCardView(video: video, compact: true)
                             .padding(.horizontal)
                             .padding(.vertical, 6)
-                            .accessibilityIdentifier("video.card.\(video.id)")
+                            .accessibilityIdentifier(AccessibilityID.VideoCard.card(video.id))
                             .accessibilityValue(video.isShort ? "short" : "")
                             .onTapGesture { onSelect(video) }
                             .onAppear { videoAppeared(video) }
@@ -311,7 +311,7 @@ struct VideoGridSection: View {
                         ForEach(rowVideos) { video in
                             VideoCardView(video: video, compact: false, onSelect: { onSelect(video) })
                                 .frame(maxWidth: .infinity)
-                                .accessibilityIdentifier("video.card.\(video.id)")
+                                .accessibilityIdentifier(AccessibilityID.VideoCard.card(video.id))
                         }
                         let remainder = columnCount - rowVideos.count
                         if remainder > 0 {
@@ -338,7 +338,7 @@ struct VideoGridSection: View {
                     Section {
                         ForEach(block.videos) { video in
                             VideoCardView(video: video, compact: false)
-                                .accessibilityIdentifier("video.card.\(video.id)")
+                                .accessibilityIdentifier(AccessibilityID.VideoCard.card(video.id))
                                 .accessibilityValue(video.isShort ? "short" : "")
                                 .onTapGesture { onSelect(video) }
                                 .onAppear { videoAppeared(video) }
@@ -380,11 +380,11 @@ struct VideoRowSection: View {
                     #if os(tvOS)
                     VideoCardView(video: video, compact: false, onSelect: { onSelect(video) })
                         .frame(width: 360)
-                        .accessibilityIdentifier("video.card.\(video.id)")
+                        .accessibilityIdentifier(AccessibilityID.VideoCard.card(video.id))
                     #else
                     VideoCardView(video: video, compact: false)
                         .frame(width: 220)
-                        .accessibilityIdentifier("video.card.\(video.id)")
+                        .accessibilityIdentifier(AccessibilityID.VideoCard.card(video.id))
                         .onTapGesture { onSelect(video) }
                     #endif
                 }

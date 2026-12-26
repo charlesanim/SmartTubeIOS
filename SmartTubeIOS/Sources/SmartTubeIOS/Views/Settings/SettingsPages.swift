@@ -142,13 +142,13 @@ struct PlayerSettingsPage: View {
                         Text("\(seconds) s").tag(seconds)
                     }
                 }
-                .accessibilityIdentifier("settings.seekBackRow")
+                .accessibilityIdentifier(AccessibilityID.Settings.seekBackRow)
                 Picker("Seek Forward", selection: $store.settings.seekForwardSeconds) {
                     ForEach(AppSettings.availableSeekOptions, id: \.self) { seconds in
                         Text("\(seconds) s").tag(seconds)
                     }
                 }
-                .accessibilityIdentifier("settings.seekForwardRow")
+                .accessibilityIdentifier(AccessibilityID.Settings.seekForwardRow)
                 #elseif os(macOS)
                 Stepper(
                     "Seek Back: \(store.settings.seekBackSeconds) s",
@@ -156,14 +156,14 @@ struct PlayerSettingsPage: View {
                     in: 5...60,
                     step: 5
                 )
-                .accessibilityIdentifier("settings.seekBackRow")
+                .accessibilityIdentifier(AccessibilityID.Settings.seekBackRow)
                 Stepper(
                     "Seek Forward: \(store.settings.seekForwardSeconds) s",
                     value: $store.settings.seekForwardSeconds,
                     in: 5...60,
                     step: 5
                 )
-                .accessibilityIdentifier("settings.seekForwardRow")
+                .accessibilityIdentifier(AccessibilityID.Settings.seekForwardRow)
                 #endif
 
                 if usesDirectPlayer { displayOptions }
@@ -176,7 +176,7 @@ struct PlayerSettingsPage: View {
                     Text("Loop").tag(AppSettings.EndOfVideoAction.loop)
                     Text("Autoplay").tag(AppSettings.EndOfVideoAction.autoplay)
                 }
-                .accessibilityIdentifier("settings.endOfVideoPicker")
+                .accessibilityIdentifier(AccessibilityID.Settings.endOfVideoPicker)
                 if store.settings.endOfVideoAction == .autoplay {
                     Toggle("Shuffle", isOn: $store.settings.shuffleEnabled)
                 }
@@ -199,7 +199,7 @@ struct PlayerSettingsPage: View {
             #if os(iOS)
             Section {
                 Toggle("YouTube Embedded Player (shows ads)", isOn: $store.settings.useTOSPlayerOnIOS)
-                    .accessibilityIdentifier("settings.useTOSPlayerOnIOSToggle")
+                    .accessibilityIdentifier(AccessibilityID.Settings.useTOSPlayerOnIOSToggle)
             } header: {
                 Text("Compatibility")
             } footer: {
@@ -228,7 +228,7 @@ struct PlayerSettingsPage: View {
                 Text(quality.rawValue.capitalized).tag(quality)
             }
         }
-        .accessibilityIdentifier("settings.preferredQualityPicker")
+        .accessibilityIdentifier(AccessibilityID.Settings.preferredQualityPicker)
 
         Picker("Preferred Audio Language", selection: $store.settings.preferredAudioLanguage) {
             Text("System Default").tag(nil as String?)
@@ -244,7 +244,7 @@ struct PlayerSettingsPage: View {
             Divider()
             Text("Original Track Only").tag("original" as String?)
         }
-        .accessibilityIdentifier("settings.preferredAudioLanguageRow")
+        .accessibilityIdentifier(AccessibilityID.Settings.preferredAudioLanguageRow)
     }
 
     @ViewBuilder
@@ -265,7 +265,7 @@ struct PlayerSettingsPage: View {
         }
 
         Toggle("Prefer H.264 Codec", isOn: $store.settings.preferH264)
-            .accessibilityIdentifier("settings.preferH264Toggle")
+            .accessibilityIdentifier(AccessibilityID.Settings.preferH264Toggle)
     }
 }
 
@@ -297,7 +297,7 @@ private struct PlaybackSpeedControl: View {
             }
             .labelsHidden()
             .accessibilityValue(label(for: speed))
-            .accessibilityIdentifier("settings.playbackSpeedSlider")
+            .accessibilityIdentifier(AccessibilityID.Settings.playbackSpeedSlider)
             stopLabels
         }
         .padding(.vertical, 4)
@@ -353,7 +353,7 @@ struct GeneralSettingsPage: View {
                     Button("Clear Watch History on This Device", role: .destructive) {
                         LocalWatchHistoryStore.shared.clear()
                     }
-                    .accessibilityIdentifier("settings.clearLocalHistoryButton")
+                    .accessibilityIdentifier(AccessibilityID.Settings.clearLocalHistoryButton)
                 }
             } header: {
                 Text("History")
@@ -364,7 +364,7 @@ struct GeneralSettingsPage: View {
             }
             Section {
                 Toggle("Sync to iCloud", isOn: $store.settings.iCloudSyncEnabled)
-                    .accessibilityIdentifier("settings.iCloudSyncToggle")
+                    .accessibilityIdentifier(AccessibilityID.Settings.iCloudSyncToggle)
             } header: {
                 Text("iCloud")
             }
@@ -405,7 +405,7 @@ struct InterfaceSettingsPage: View {
                         Text(theme.rawValue).tag(theme)
                     }
                 }
-                .accessibilityIdentifier("settings.themeRow")
+                .accessibilityIdentifier(AccessibilityID.Settings.themeRow)
                 Picker("Accent Color", selection: $store.settings.accentColor) {
                     ForEach(AppSettings.AccentColorChoice.allCases, id: \.self) { choice in
                         Label {
@@ -416,29 +416,29 @@ struct InterfaceSettingsPage: View {
                         .tag(choice)
                     }
                 }
-                .accessibilityIdentifier("settings.accentColorPicker")
+                .accessibilityIdentifier(AccessibilityID.Settings.accentColorPicker)
                 Picker("Thumbnails", selection: thumbnailStyle) {
                     Text("Standard").tag(ThumbnailStyle.standard)
                     Text("High Resolution").tag(ThumbnailStyle.highResolution)
                     Text("Compact").tag(ThumbnailStyle.compact)
                 }
-                .accessibilityIdentifier("settings.thumbnailStylePicker")
+                .accessibilityIdentifier(AccessibilityID.Settings.thumbnailStylePicker)
                 #if !os(tvOS)
                 Picker("Columns (Portrait)", selection: $store.settings.gridColumnsPortrait) {
                     ForEach(AppSettings.availableGridColumnCounts, id: \.self) { Text("\($0)").tag($0) }
                 }
                 .disabled(store.settings.compactThumbnails)
-                .accessibilityIdentifier("settings.gridColumnsPortraitPicker")
+                .accessibilityIdentifier(AccessibilityID.Settings.gridColumnsPortraitPicker)
                 Picker("Columns (Landscape)", selection: $store.settings.gridColumnsLandscape) {
                     ForEach(AppSettings.availableGridColumnCounts, id: \.self) { Text("\($0)").tag($0) }
                 }
                 .disabled(store.settings.compactThumbnails)
-                .accessibilityIdentifier("settings.gridColumnsLandscapePicker")
+                .accessibilityIdentifier(AccessibilityID.Settings.gridColumnsLandscapePicker)
                 #endif
                 #if os(iOS)
                 if #available(iOS 26.0, *) {
                     Toggle("Disable Liquid Glass", isOn: $store.settings.disableLiquidGlass)
-                        .accessibilityIdentifier("settings.disableLiquidGlassToggle")
+                        .accessibilityIdentifier(AccessibilityID.Settings.disableLiquidGlassToggle)
                 }
                 #endif
             } header: {
@@ -446,21 +446,21 @@ struct InterfaceSettingsPage: View {
             }
             Section {
                 Toggle("Hide Shorts in Feeds", isOn: $store.settings.hideShorts)
-                    .accessibilityIdentifier("settings.hideShortsToggle")
+                    .accessibilityIdentifier(AccessibilityID.Settings.hideShortsToggle)
                 #if os(iOS)
                 Toggle("Hide Shorts Tab", isOn: $store.settings.hideShortsTab)
                     .accessibilityIdentifier(AccessibilityID.Settings.hideShortsTabToggle)
                 #endif
                 Toggle("Hide Live Shorts", isOn: $store.settings.hideLiveShorts)
-                    .accessibilityIdentifier("settings.hideLiveShortsToggle")
+                    .accessibilityIdentifier(AccessibilityID.Settings.hideLiveShortsToggle)
                 Toggle("Hide Video Premieres", isOn: $store.settings.hideVideoPremieres)
-                    .accessibilityIdentifier("settings.hideVideoPremieresToggle")
+                    .accessibilityIdentifier(AccessibilityID.Settings.hideVideoPremieresToggle)
                 Toggle("Per-Device Recommendations", isOn: $store.settings.perDeviceRecommendationsEnabled)
-                    .accessibilityIdentifier("settings.perDeviceRecommendationsToggle")
+                    .accessibilityIdentifier(AccessibilityID.Settings.perDeviceRecommendationsToggle)
                 Toggle("Hide Watched Videos", isOn: $store.settings.hideWatchedVideos)
-                    .accessibilityIdentifier("settings.hideWatchedVideosToggle")
+                    .accessibilityIdentifier(AccessibilityID.Settings.hideWatchedVideosToggle)
                 Toggle("Hide Most Relevant section", isOn: $store.settings.hideMostRelevantSection)
-                    .accessibilityIdentifier("settings.hideMostRelevantSectionToggle")
+                    .accessibilityIdentifier(AccessibilityID.Settings.hideMostRelevantSectionToggle)
                 if store.settings.hideWatchedVideos {
                     #if os(tvOS)
                     // tvOS has no Stepper.
@@ -469,13 +469,13 @@ struct InterfaceSettingsPage: View {
                             Text("\(percent)%").tag(Double(percent) / 100)
                         }
                     }
-                    .accessibilityIdentifier("settings.hideWatchedThresholdStepper")
+                    .accessibilityIdentifier(AccessibilityID.Settings.hideWatchedThresholdStepper)
                     #else
                     Stepper(
                         "Watched threshold: \(Int(store.settings.hideWatchedThreshold * 100))%",
                         value: $store.settings.hideWatchedThreshold, in: 0.5...1.0, step: 0.05
                     )
-                    .accessibilityIdentifier("settings.hideWatchedThresholdStepper")
+                    .accessibilityIdentifier(AccessibilityID.Settings.hideWatchedThresholdStepper)
                     #endif
                 }
             } header: {
@@ -486,7 +486,7 @@ struct InterfaceSettingsPage: View {
                     SectionsSettingsView()
                         .environment(store)
                 }
-                .accessibilityIdentifier("settings.visibleSectionsLink")
+                .accessibilityIdentifier(AccessibilityID.Settings.visibleSectionsLink)
             } header: {
                 Text("Home")
             }
@@ -504,7 +504,7 @@ struct SponsorBlockSettingsPage: View {
         SettingsPageForm(page: .sponsorBlock) {
             Section {
                 Toggle("Enable SponsorBlock", isOn: $store.settings.sponsorBlockEnabled)
-                    .accessibilityIdentifier("settings.sponsorBlockToggle")
+                    .accessibilityIdentifier(AccessibilityID.Settings.sponsorBlockToggle)
             } header: {
                 Text("Segments")
             }
@@ -527,7 +527,7 @@ struct SponsorBlockSettingsPage: View {
                                 Text("Show Toast").tag(AppSettings.SponsorBlockAction.showToast)
                                 Text("Nothing").tag(AppSettings.SponsorBlockAction.nothing)
                             }
-                            .accessibilityIdentifier("settings.sponsorBlock.\(cat.rawValue)")
+                            .accessibilityIdentifier(AccessibilityID.Settings.sponsorBlockAction(cat.rawValue))
                         }
                     }
                 } header: {
@@ -549,7 +549,7 @@ struct SponsorBlockSettingsPage: View {
                     NavigationLink("Excluded Channels (\(store.settings.sponsorBlockExcludedChannels.count))") {
                         SponsorBlockExcludedChannelsView()
                     }
-                    .accessibilityIdentifier("settings.sponsorBlockExcludedChannels")
+                    .accessibilityIdentifier(AccessibilityID.Settings.sponsorBlockExcludedChannels)
                 } header: {
                     Text("Exceptions")
                 }
@@ -610,12 +610,12 @@ struct ParentalControlsSettingsPage: View {
             Section {
                 if store.settings.settingsPINHash == nil {
                     Button("Set PIN") { parentalControlsSheetMode = .set }
-                        .accessibilityIdentifier("settings.setPINButton")
+                        .accessibilityIdentifier(AccessibilityID.Settings.setPINButton)
                 } else {
                     Button("Change PIN") { parentalControlsSheetMode = .change }
-                        .accessibilityIdentifier("settings.changePINButton")
+                        .accessibilityIdentifier(AccessibilityID.Settings.changePINButton)
                     Button("Remove PIN", role: .destructive) { parentalControlsSheetMode = .remove }
-                        .accessibilityIdentifier("settings.removePINButton")
+                        .accessibilityIdentifier(AccessibilityID.Settings.removePINButton)
                 }
             } header: {
                 Text("Settings PIN")
@@ -640,7 +640,7 @@ struct ExperimentalSettingsPage: View {
         SettingsPageForm(page: .experimental) {
             Section {
                 Toggle("IFrame Player (TOS-compliant, shows ads)", isOn: $store.settings.useTOSPlayerOnMac)
-                    .accessibilityIdentifier("settings.useTOSPlayerOnMacToggle")
+                    .accessibilityIdentifier(AccessibilityID.Settings.useTOSPlayerOnMacToggle)
             } header: {
                 Text("Player")
             } footer: {
@@ -683,7 +683,7 @@ struct AboutSettingsPage: View {
             }
             Section {
                 Toggle("Disable Analytics & Crash Reporting", isOn: $store.settings.disableAnalytics)
-                    .accessibilityIdentifier("settings.disableAnalyticsToggle")
+                    .accessibilityIdentifier(AccessibilityID.Settings.disableAnalyticsToggle)
             } header: {
                 Text("Privacy")
             } footer: {
@@ -702,13 +702,13 @@ struct AboutSettingsPage: View {
                     }
                 }
                 .disabled(reportSent || store.settings.disableAnalytics)
-                .accessibilityIdentifier("settings.sendDiagnosticReportButton")
+                .accessibilityIdentifier(AccessibilityID.Settings.sendDiagnosticReportButton)
             } header: {
                 Text("Support")
             }
             Section {
                 Button("Reset All Settings", role: .destructive) { store.reset() }
-                    .accessibilityIdentifier("settings.resetAllButton")
+                    .accessibilityIdentifier(AccessibilityID.Settings.resetAllButton)
             } header: {
                 Text("Reset")
             }

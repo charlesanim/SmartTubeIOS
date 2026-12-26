@@ -19,7 +19,7 @@ struct CacheSettingsSection: View {
                     }
                 }
             }
-            .accessibilityIdentifier("settings.thumbnailCacheLimitPicker")
+            .accessibilityIdentifier(AccessibilityID.Settings.thumbnailCacheLimitPicker)
             LabeledContent("Storage Used", value: bytesUsed.formatted(.byteCount(style: .memory)))
             Button("Clear Cache", role: .destructive) {
                 ImageStore.thumbnails.clear()
@@ -27,7 +27,7 @@ struct CacheSettingsSection: View {
                 updateBytesUsed()
             }
             .disabled(bytesUsed == 0)
-            .accessibilityIdentifier("settings.clearCacheButton")
+            .accessibilityIdentifier(AccessibilityID.Settings.clearCacheButton)
         } header: {
             Text("Cache")
         } footer: {
