@@ -99,7 +99,7 @@ final class ScrubPreviewController {
     // MARK: - Images
 
     /// `nonisolated`, so that decoding doesn't hold up the drag.
-    private nonisolated static func sheet(
+    nonisolated private static func sheet(
         at url: URL, fetch: @Sendable (URL) async throws -> Data
     ) async -> Sheet? {
         guard let data = try? await fetch(url) else { return nil }

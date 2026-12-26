@@ -171,12 +171,12 @@ struct PlayerSwipeGestureOverlay: UIViewRepresentable {
     var onLongPressStart: (() -> Void)?
     var onLongPressEnd: (() -> Void)?
     var onSwipeDown: (() -> Void)? = nil
-    var onPinch: ((Pinch) -> Void)? = nil
+    var onPinch: ((Pinch) -> Void)?
     /// Called with the size of this layer.
-    var onPinchEnd: ((CGSize) -> Void)? = nil
+    var onPinchEnd: ((CGSize) -> Void)?
     /// Set while the video is zoomed in: drags then move the picture, and don't count as swipes.
     /// Called with the movement since the last call and the size of this layer.
-    var onPanZoomed: ((CGSize, CGSize) -> Void)? = nil
+    var onPanZoomed: ((CGSize, CGSize) -> Void)?
     var isEnabled: Bool = true
 
     /// What two fingers did since the last call.
