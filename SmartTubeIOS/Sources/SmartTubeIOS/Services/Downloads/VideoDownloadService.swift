@@ -61,6 +61,8 @@ public final class VideoDownloadService {
     private var received: [UUID: Int64] = [:]
     /// The sizes of the parts before their addresses were renewed.
     private var renewedSizes: [UUID: [Int64?]] = [:]
+    /// What last went wrong with a request, for the message if the download fails in the end.
+    private var troubles: [UUID: String] = [:]
     private let caughtUp: AsyncStream<Void>
     private let caughtUpContinuation: AsyncStream<Void>.Continuation
 
@@ -182,6 +184,7 @@ public final class VideoDownloadService {
             updateProgress(of: job, expected: expected)
         case .answered(let piece, let status):
             guard let job = job(waitingFor: piece) else { return }
+            if ![200, 206].contains(status) { troubles[job.id] = "HTTP \(status)" }
             switch status {
             case 200, 206: retry(piece, after: 0)
             case 429, 500...: retry(piece, after: 5)
@@ -192,6 +195,7 @@ public final class VideoDownloadService {
         case .failed(let piece, let error):
             guard job(waitingFor: piece) != nil else { return }
             downloadLog.notice("[download] piece failed: \(error.localizedDescription)")
+            troubles[piece.job] = error.localizedDescription
             retry(piece, after: 2)
         case .caughtUp:
             caughtUpContinuation.yield()
@@ -318,8 +322,9 @@ public final class VideoDownloadService {
 
     private func fail(_ id: UUID, _ error: any Error) {
         downloadLog.error("[download] failed \(jobs[id]?.video.id ?? ""): \(String(describing: error))")
+        let message = Self.message(for: error) + (troubles[id].map { " (\($0))" } ?? "")
         discard(id)
-        setPhase(.failed(Self.message(for: error)), of: id)
+        setPhase(.failed(message), of: id)
         notice = String(localized: "Download Failed", bundle: .module)
     }
 
@@ -328,6 +333,7 @@ public final class VideoDownloadService {
         jobs[id] = nil
         received[id] = nil
         renewedSizes[id] = nil
+        troubles[id] = nil
         tries = tries.filter { $0.key.job != id }
         work[id]?.cancel()
         stopRequests(of: id)
@@ -366,6 +372,8 @@ public final class VideoDownloadService {
             String(localized: "Live videos can't be downloaded.", bundle: .module)
         case DownloadError.noStream, DownloadError.refused:
             String(localized: "YouTube doesn't offer this video for download.", bundle: .module)
+        case is MP4Muxer.Failure:
+            String(localized: "The downloaded files couldn't be put together.", bundle: .module)
         default:
             error.localizedDescription
         }
