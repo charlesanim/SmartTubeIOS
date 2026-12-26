@@ -127,6 +127,73 @@ extension PlayerView {
             width: geo.size.width + insets.leading + insets.trailing,
             height: geo.size.height + insets.top + insets.bottom)
     }
+
+    /// Takes the touches on the video while the controls are hidden. Apart from `videoStage`, which
+    /// is as much as the type checker can handle.
+    private func videoGestureLayer(width: CGFloat) -> some View {
+        // Horizontal swipe layer: left → next video, right → previous video.
+        // Uses UIKit-level UIPanGestureRecognizer so it fires above AVPlayerLayer.
+        PlayerSwipeGestureOverlay(
+            onSwipeLeft: {
+                swipeLog.debug(
+                    "[swipe-overlay] onSwipeLeft — isTransitioning=\(isTransitioning) isScrubbing=\(vm.isScrubbing) controlsVisible=\(vm.controlsVisible) hasNext=\(vm.hasNext)"
+                )
+                guard !isTransitioning else { return }
+                if vm.hasNext {
+                    performHorizontalTransition(direction: -1, screenWidth: width) { vm.playNext() }
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { slideOffset = 0 }
+                }
+            },
+            onSwipeRight: {
+                swipeLog.debug(
+                    "[swipe-overlay] onSwipeRight — isTransitioning=\(isTransitioning) isScrubbing=\(vm.isScrubbing) controlsVisible=\(vm.controlsVisible) hasPrevious=\(vm.hasPrevious)"
+                )
+                guard !isTransitioning else { return }
+                if vm.hasPrevious {
+                    performHorizontalTransition(direction: 1, screenWidth: width) { vm.playPrevious() }
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { slideOffset = 0 }
+                }
+            },
+            onTap: {
+                // Suppress toggle-controls when end cards are active — taps belong to the cards.
+                if !vm.hasVisibleEndCards { vm.toggleControls() }
+            },
+            onDoubleTap: handleDoubleTap,
+            onTwoFingerTap: { vm.toggleStatsForNerds() },
+            onPanChanged: { dx in
+                guard !isTransitioning else { return }
+                if (dx < 0 && vm.hasNext) || (dx > 0 && vm.hasPrevious) {
+                    slideOffset = dx
+                } else {
+                    slideOffset = dx * 0.15
+                }
+            },
+            onSwipeCancelled: {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { slideOffset = 0 }
+            },
+            onLongPressStart: { vm.beginHoldSpeed() },
+            onLongPressEnd: { vm.endHoldSpeed() },
+            onSwipeDown: { store.settings.miniPlayerEnabled ? playerState.minimize() : playerState.stop() },
+            onPinch: handlePinch,
+            onPinchEnd: endPinch,
+            onPanZoomed: zoomedPanHandler,
+            // Disabled during scrubbing so the Slider can claim touches uncontested.
+            // Also disabled when controls are visible so SwiftUI buttons (Menu, etc.)
+            // receive touches directly without UIKit gesture interference.
+            isEnabled: !vm.isScrubbing && !vm.controlsVisible
+        )
+    }
+
+    private var zoomedPanHandler: ((CGSize, CGSize) -> Void)? {
+        guard videoZoom.isZoomed else { return nil }
+        return { translation, areaSize in panZoomedVideo(by: translation, areaSize: areaSize) }
+    }
+
+    private func controlsPinchGesture(_ geo: GeometryProxy) -> some Gesture {
+        controlsPinchGesture(areaSize: stageSize(geo), safeAreaInsets: stageInsets(geo))
+    }
     #endif
 
     /// How far captions stay above the lower edge, clear of the controls while those are shown.
@@ -176,61 +243,9 @@ extension PlayerView {
             #endif
 
             #if os(iOS)
-            // Horizontal swipe layer: left → next video, right → previous video.
-            // Uses UIKit-level UIPanGestureRecognizer so it fires above AVPlayerLayer.
-            PlayerSwipeGestureOverlay(
-                onSwipeLeft: {
-                    swipeLog.debug(
-                        "[swipe-overlay] onSwipeLeft — isTransitioning=\(isTransitioning) isScrubbing=\(vm.isScrubbing) controlsVisible=\(vm.controlsVisible) hasNext=\(vm.hasNext)"
-                    )
-                    guard !isTransitioning else { return }
-                    if vm.hasNext {
-                        performHorizontalTransition(direction: -1, screenWidth: geo.size.width) { vm.playNext() }
-                    } else {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { slideOffset = 0 }
-                    }
-                },
-                onSwipeRight: {
-                    swipeLog.debug(
-                        "[swipe-overlay] onSwipeRight — isTransitioning=\(isTransitioning) isScrubbing=\(vm.isScrubbing) controlsVisible=\(vm.controlsVisible) hasPrevious=\(vm.hasPrevious)"
-                    )
-                    guard !isTransitioning else { return }
-                    if vm.hasPrevious {
-                        performHorizontalTransition(direction: 1, screenWidth: geo.size.width) { vm.playPrevious() }
-                    } else {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { slideOffset = 0 }
-                    }
-                },
-                onTap: {
-                    // Suppress toggle-controls when end cards are active — taps belong to the cards.
-                    if !vm.hasVisibleEndCards { vm.toggleControls() }
-                },
-                onDoubleTap: handleDoubleTap,
-                onTwoFingerTap: { vm.toggleStatsForNerds() },
-                onPanChanged: { dx in
-                    guard !isTransitioning else { return }
-                    if (dx < 0 && vm.hasNext) || (dx > 0 && vm.hasPrevious) {
-                        slideOffset = dx
-                    } else {
-                        slideOffset = dx * 0.15
-                    }
-                },
-                onSwipeCancelled: {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { slideOffset = 0 }
-                },
-                onLongPressStart: { vm.beginHoldSpeed() },
-                onLongPressEnd: { vm.endHoldSpeed() },
-                onSwipeDown: { store.settings.miniPlayerEnabled ? playerState.minimize() : playerState.stop() },
-                onPinch: handlePinch,
-                onPinchEnd: endPinch,
-                onPanZoomed: videoZoom.isZoomed ? panZoomedVideo : nil,
-                // Disabled during scrubbing so the Slider can claim touches uncontested.
-                // Also disabled when controls are visible so SwiftUI buttons (Menu, etc.)
-                // receive touches directly without UIKit gesture interference.
-                isEnabled: !vm.isScrubbing && !vm.controlsVisible
-            )
-            .ignoresSafeArea(edges: stageOverflowEdges)
-            .accessibilityHidden(true)
+            videoGestureLayer(width: geo.size.width)
+                .ignoresSafeArea(edges: stageOverflowEdges)
+                .accessibilityHidden(true)
             #endif
 
             #if os(macOS)
@@ -304,8 +319,7 @@ extension PlayerView {
                             }
                         }
                 )
-                .simultaneousGesture(
-                    controlsPinchGesture(areaSize: stageSize(geo), safeAreaInsets: stageInsets(geo)))
+                .simultaneousGesture(controlsPinchGesture(geo))
                     #endif
             }
 
