@@ -55,8 +55,8 @@ public actor NewVideoAlertStore: UserDefaultsBackedStore {
     public func recordCheck(
         feed: [Video], source: String, followedChannels: Set<String>? = nil, now: Date = Date()
     ) -> [Video] {
-        let feed = feed.filter { !$0.isUpcoming }
         guard !feed.isEmpty else { return [] }
+        let feed = feed.filter { !$0.isUpcoming }
 
         let isBaseline = state.source != source
         if isBaseline { state = State(source: source) }
@@ -69,8 +69,10 @@ public actor NewVideoAlertStore: UserDefaultsBackedStore {
         state.lastCheck = now
         if let followedChannels {
             let loaded = Set(feed.compactMap(\.channelId)).map { ($0, now) }
-            state.channelChecks = channelChecks.merging(loaded) { _, new in new }
-                .filter { followedChannels.contains($0.key) }
+            // A channel that fails its very first check counts from that check.
+            state.channelChecks = Dictionary(uniqueKeysWithValues: followedChannels.map { ($0, now) })
+                .merging(channelChecks.filter { followedChannels.contains($0.key) }) { _, old in old }
+                .merging(loaded) { _, new in new }
         }
         persist()
 
@@ -83,12 +85,14 @@ public actor NewVideoAlertStore: UserDefaultsBackedStore {
         }
     }
 
-    /// Whether the page after `page` can hold videos that are new since the last check.
-    func mayHaveMore(after page: [Video], source: String) -> Bool {
-        guard state.source == source, let lastCheck = state.lastCheck,
-            let oldest = page.last(where: { !$0.isUpcoming })
-        else { return false }
-        return !state.seenIDs.contains(oldest.id) && Self.isRecent(oldest, since: lastCheck)
+    /// Whether `page` has recent videos that aren't known yet, so the page after it can too. The
+    /// feed isn't in date order, so a single old or known video on the page proves nothing.
+    func hasNews(in page: [Video], source: String, now: Date) -> Bool {
+        // The first check goes as deep as later ones, or those would find videos it never recorded.
+        let isBaseline = state.source != source
+        let known = isBaseline ? [] : Set(state.seenIDs)
+        let lastCheck = isBaseline ? now : state.lastCheck ?? now
+        return page.contains { !$0.isUpcoming && !known.contains($0.id) && Self.isRecent($0, since: lastCheck) }
     }
 
     private static func isRecent(_ video: Video, since lastCheck: Date) -> Bool {

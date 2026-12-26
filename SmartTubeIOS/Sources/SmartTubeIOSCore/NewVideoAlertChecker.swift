@@ -47,7 +47,7 @@ public struct NewVideoAlertChecker: Sendable {
         var followedChannels: Set<String>?
         switch source {
         case .account:
-            feed = try await accountFeed(source: source, api: api)
+            feed = try await accountFeed(source: source, api: api, now: now)
         case .local:
             // A new cache, because the shared one can hide videos from the last 15 minutes.
             followedChannels = Set(await localStore.allChannels().map(\.id))
@@ -61,14 +61,14 @@ public struct NewVideoAlertChecker: Sendable {
         .filter(filter.allows)
     }
 
-    /// Pages back to the videos known from the last check. A page that fails to load fails the
+    /// Follows the feed until a page has no news. A page that fails to load fails the
     /// check, so nothing is recorded and the next one starts over.
-    private func accountFeed(source: Source, api: any InnerTubeAPIProtocol) async throws -> [Video] {
+    private func accountFeed(source: Source, api: any InnerTubeAPIProtocol, now: Date) async throws -> [Video] {
         var page = try await api.fetchSubscriptions()
         var videos = page.videos
         var pageCount = 1
         while pageCount < Self.maxPages, let token = page.nextPageToken,
-            await store.mayHaveMore(after: page.videos, source: source.key)
+            await store.hasNews(in: page.videos, source: source.key, now: now)
         {
             page = try await api.fetchSubscriptions(continuationToken: token)
             videos += page.videos

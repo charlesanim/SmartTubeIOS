@@ -121,20 +121,49 @@ struct NewVideoAlertTests {
         #expect(await check([makeVideo("a"), missed, old], day: 4) == ["missed"])
     }
 
+    @Test("A channel that fails its first check still alerts for what it missed")
+    func failedFirstCheck() async {
+        let store = makeStore()
+        let day: Double = 24 * 3_600
+        for number in [0, 3] {
+            _ = await store.recordCheck(
+                feed: [makeVideo("a")], source: "local", followedChannels: ["UC1", "UC2"],
+                now: now.addingTimeInterval(Double(number) * day))
+        }
+        let videos = await store.recordCheck(
+            feed: [makeVideo("missed", hoursAgo: -12, channel: "UC2")], source: "local",
+            followedChannels: ["UC1", "UC2"], now: now.addingTimeInterval(4 * day))
+        #expect(videos.map(\.id) == ["missed"])
+    }
+
+    @Test("A feed with only scheduled videos is a baseline too")
+    func scheduledOnlyBaseline() async {
+        let store = makeStore()
+        #expect(await check(store, [makeVideo("p", upcoming: true)]).isEmpty)
+        #expect(await check(store, [makeVideo("p", hoursAgo: nil)]) == ["p"])
+    }
+
     // MARK: Checker
 
-    @Test("A check pages back to the last known video")
+    @Test("A check follows the feed until a page has no news")
     func pagination() async throws {
         let api = MockInnerTubeAPI()
         let checker = makeChecker()
         let filter = NewVideoAlertFilter(AppSettings())
         api.subscriptionsResult = VideoGroup(title: "Subs", videos: [makeVideo("base")], nextPageToken: "p2")
-        api.subscriptionsMoreHandler = { _ in throw URLError(.timedOut) }
-        // The baseline needs one page only.
-        _ = try await checker.check(source: account, api: api, filter: filter, now: now)
+        // The baseline covers the later pages too.
+        api.subscriptionsMoreHandler = { token in
+            token == "p2"
+                ? VideoGroup(title: "Subs", videos: [self.makeVideo("base2")], nextPageToken: "p3")
+                : VideoGroup(title: "Subs", videos: [self.makeVideo("old", hoursAgo: 72)], nextPageToken: "p4")
+        }
+        #expect(try await checker.check(source: account, api: api, filter: filter, now: now).isEmpty)
 
         // A later page that fails to load leaves everything for the next check.
-        api.subscriptionsResult = VideoGroup(title: "Subs", videos: [makeVideo("n1")], nextPageToken: "p2")
+        // The known video at the end doesn't stop it, because the feed isn't in date order.
+        let first = [makeVideo("n1"), makeVideo("base")]
+        api.subscriptionsResult = VideoGroup(title: "Subs", videos: first, nextPageToken: "p2")
+        api.subscriptionsMoreHandler = { _ in throw URLError(.timedOut) }
         await #expect(throws: URLError.self) {
             try await checker.check(source: account, api: api, filter: filter, now: now)
         }
@@ -142,12 +171,13 @@ struct NewVideoAlertTests {
         var tokens: [String] = []
         api.subscriptionsMoreHandler = { token in
             tokens.append(token)
+            let videos = token == "p2" ? ["n2", "base2"] : ["base2"]
             return VideoGroup(
-                title: "Subs", videos: [self.makeVideo("n2"), self.makeVideo("base")], nextPageToken: "p3")
+                title: "Subs", videos: videos.map { self.makeVideo($0) }, nextPageToken: "p\(tokens.count + 2)")
         }
         let videos = try await checker.check(source: account, api: api, filter: filter, now: now)
         #expect(videos.map(\.id) == ["n1", "n2"])
-        #expect(tokens == ["p2"])
+        #expect(tokens == ["p2", "p3"])
     }
 
     @Test("Videos in this device's watch history don't alert")
