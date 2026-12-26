@@ -33,8 +33,19 @@ public final class PlaybackViewModel: LocalPlayer {
 
     public internal(set) var playerInfo: PlayerInfo?
     public internal(set) var isLoading: Bool = false {
-        didSet { if !isLoading { retryStatusMessage = nil } }
+        didSet {
+            if !isLoading { retryStatusMessage = nil }
+            #if os(iOS)
+            // Between two videos nothing plays, so iOS would suspend the app before the next one starts.
+            if isLoading { loadingTime.begin() } else { loadingTime.end() }
+            #endif
+        }
     }
+    #if os(iOS)
+    private let loadingTime = BackgroundTime("Load video")
+    #endif
+    /// Set while the video is in its own small window, also outside the app.
+    var isPictureInPictureActive = false
     /// Short user-facing message shown under the loading spinner when the player
     /// enters the multi-phase stream-negotiation fallback chain. `nil` while the
     /// fast path is still in-flight or after loading completes.
@@ -560,6 +571,11 @@ public final class PlaybackViewModel: LocalPlayer {
     public func updateSettings(_ newSettings: AppSettings) {
         settings = newSettings
         isAudioOnlyMode = newSettings.audioOnlyMode
+        #if os(iOS)
+        // By default, AVPlayer pauses a video whose picture is on a layer when the app leaves the screen.
+        player.audiovisualBackgroundPlaybackPolicy =
+            newSettings.backgroundPlaybackEnabled ? .continuesIfPossible : .automatic
+        #endif
     }
 }
 

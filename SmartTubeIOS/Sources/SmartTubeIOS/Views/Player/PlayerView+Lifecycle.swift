@@ -406,6 +406,7 @@ extension PlayerView {
         .toast(message: $seekToastMessage)
         .toast(message: $qualityToastMessage)
         .toast(message: Binding(get: { vm.toastMessage }, set: { vm.toastMessage = $0 }))
+        .toast(message: Binding(get: { playerState.downloads.notice }, set: { playerState.downloads.notice = $0 }))
         #endif
     }
 
@@ -835,6 +836,7 @@ extension PlayerView {
             // next play session creates a fresh one bound to the current playerLayer.
             pipController = nil
             pipDelegate = nil
+            vm.isPictureInPictureActive = false
             vm.suspend()
             #else
             vm.suspend()
@@ -874,7 +876,11 @@ extension PlayerView {
             let pip = AVPictureInPictureController(playerLayer: playerLayer)
             pip?.canStartPictureInPictureAutomaticallyFromInline = true
             let delegate = PiPDelegate(
-                onActiveChange: { active in isPiPActive = active },
+                onActiveChange: { active in
+                    isPiPActive = active
+                    vm.isPictureInPictureActive = active
+                },
+                onWillStart: { vm.isPictureInPictureActive = true },
                 onDidStart: { vm.updateNowPlayingInfo() }
             )
             pip?.delegate = delegate
@@ -943,30 +949,6 @@ extension PlayerView {
         .navigationDestination(item: $channelDestination) { dest in
             ChannelView(channelId: dest.channelId)
         }
-        #if !os(tvOS) && ENABLE_DOWNLOADS
-        .onChange(of: downloadService.state) { _, newState in
-            switch newState {
-            case .done:
-                let title = vm.playerInfo?.video.title ?? video.title
-                downloadAlertItem = DownloadAlertItem(
-                    title: String(localized: "Saved to Gallery", bundle: .module),
-                    message: String(localized: "\"\(title)\" has been saved to your Photos library.", bundle: .module)
-                )
-                downloadService.reset()
-            case .failed(let reason):
-                downloadAlertItem = DownloadAlertItem(
-                    title: String(localized: "Download Failed", bundle: .module),
-                    message: reason
-                )
-                downloadService.reset()
-            default:
-                break
-            }
-        }
-        .alert(item: $downloadAlertItem) { item in
-            Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
-        }
-        #endif
         // Intercept smarttube://seek/<seconds> links emitted by timestamp spans in
         // descriptions and comments, and forward them to the player seek function.
         .environment(

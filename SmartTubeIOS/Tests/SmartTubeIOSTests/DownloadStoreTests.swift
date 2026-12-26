@@ -1,5 +1,3 @@
-// Downloading is compiled out (App Store guideline 5.2.3). Define ENABLE_DOWNLOADS to build it.
-#if ENABLE_DOWNLOADS
 import Foundation
 import Testing
 
@@ -46,4 +44,60 @@ struct DownloadStoreDestinationURLTests {
         #expect(url1 == url2)
     }
 }
-#endif  // ENABLE_DOWNLOADS
+
+// MARK: - Saving and loading
+
+@Suite("DownloadStore – files")
+@MainActor
+struct DownloadStoreFilesTests {
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+
+    private func addVideo(_ id: String, to store: DownloadStore) throws {
+        try store.prepareDirectory()
+        try Data("video".utf8).write(to: store.destinationURL(for: id))
+        try Data("picture".utf8).write(to: store.thumbnailFileURL(for: id))
+        store.add(
+            DownloadedVideo(
+                videoId: id, title: "Title", channelTitle: "Channel", thumbnailURL: nil, duration: 60,
+                fileURL: store.destinationURL(for: id), downloadedAt: Date(timeIntervalSince1970: 0)))
+    }
+
+    @Test("A download is there after the app was updated, which moves its folder")
+    func survivesMovedFolder() throws {
+        try addVideo("a-b_c", to: DownloadStore(directory: folder))
+        let moved = folder.appendingPathExtension("moved")
+        try FileManager.default.moveItem(at: folder, to: moved)
+        defer { try? FileManager.default.removeItem(at: moved) }
+
+        let store = DownloadStore(directory: moved)
+
+        #expect(store.contains("a-b_c"))
+        let video = try #require(store.entries.first?.video)
+        #expect(video.localFileURL == store.destinationURL(for: "a-b_c"))
+        #expect(video.duration == 60)
+    }
+
+    @Test("A download whose file is gone isn't listed")
+    func skipsMissingFile() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = DownloadStore(directory: folder)
+        try addVideo("gone", to: store)
+        try FileManager.default.removeItem(at: store.destinationURL(for: "gone"))
+
+        #expect(DownloadStore(directory: folder).entries.isEmpty)
+    }
+
+    @Test("Deleting a download removes its video and picture")
+    func removeDeletesFiles() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = DownloadStore(directory: folder)
+        try addVideo("one", to: store)
+        try addVideo("two", to: store)
+
+        store.remove(videoId: "one")
+
+        #expect(!FileManager.default.fileExists(atPath: store.destinationURL(for: "one").path))
+        #expect(!FileManager.default.fileExists(atPath: store.thumbnailFileURL(for: "one").path))
+        #expect(DownloadStore(directory: folder).entries.map(\.videoId) == ["two"])
+    }
+}

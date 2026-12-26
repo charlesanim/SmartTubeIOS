@@ -19,7 +19,12 @@ struct WatchPageDetails: View {
     let onSubscribe: () -> Void
     let onLike: () -> Void
     let onDislike: () -> Void
+    /// Nil when this video can't be downloaded.
+    let downloads: VideoDownloadService?
     let onMore: () -> Void
+
+    /// Five of them, the picture and "Subscribed" just fit on most iPhones.
+    private static let iconWidth: CGFloat = 38
 
     @State private var isConfirmingUnsubscribe = false
 
@@ -91,6 +96,14 @@ struct WatchPageDetails: View {
     // MARK: - Channel and actions
 
     private var actionRow: some View {
+        // The narrowest iPhones have no room for the download button. The more menu has it too.
+        ViewThatFits(in: .horizontal) {
+            actionRow(showsDownload: true)
+            actionRow(showsDownload: false)
+        }
+    }
+
+    private func actionRow(showsDownload: Bool) -> some View {
         HStack(spacing: 0) {
             Button(action: onChannel) {
                 ChannelAvatar(url: page?.channelAvatarURL ?? video.channelAvatarURL, name: video.channelTitle)
@@ -117,11 +130,17 @@ struct WatchPageDetails: View {
                     .accessibilityLabel(Text("Share", bundle: .module))
                     .accessibilityIdentifier(AccessibilityID.WatchPage.shareButton)
             }
+            if showsDownload, let downloads {
+                DownloadButton(video: video, downloads: downloads)
+                    .font(.system(size: 20))
+                    .frame(width: Self.iconWidth, height: 44)
+                    .contentShape(Rectangle())
+            }
             iconButton(
                 AppSymbol.more, "More", id: AccessibilityID.WatchPage.moreButton, isSelected: false, action: onMore)
         }
         // The icons have a margin of their own.
-        .padding(.trailing, -10)
+        .padding(.trailing, -7)
     }
 
     private func subscribeButton(isSubscribed: Bool) -> some View {
@@ -148,7 +167,7 @@ struct WatchPageDetails: View {
     private func icon(_ symbol: String) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 20))
-            .frame(width: 44, height: 44)
+            .frame(width: Self.iconWidth, height: 44)
             .contentShape(Rectangle())
     }
 

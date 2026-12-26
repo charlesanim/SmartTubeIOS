@@ -14,6 +14,7 @@ import SwiftUI
 
 private struct ToastModifier: ViewModifier {
     @Binding var message: String?
+    let bottomPadding: CGFloat
     @State private var dismissTask: Task<Void, Never>?
 
     func body(content: Content) -> some View {
@@ -41,7 +42,7 @@ private struct ToastModifier: ViewModifier {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(.black.opacity(0.72), in: Capsule())
-                .padding(.bottom, 32)
+                .padding(.bottom, bottomPadding)
                 .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottom)))
                 .accessibilityIdentifier("player.toast")
         }
@@ -51,7 +52,7 @@ private struct ToastModifier: ViewModifier {
 extension View {
     /// Displays a self-dismissing toast pill when `message` is non-nil.
     /// The binding is automatically cleared after 2 seconds.
-    func toast(message: Binding<String?>) -> some View {
-        modifier(ToastModifier(message: message))
+    func toast(message: Binding<String?>, bottomPadding: CGFloat = 32) -> some View {
+        modifier(ToastModifier(message: message, bottomPadding: bottomPadding))
     }
 }

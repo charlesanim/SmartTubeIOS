@@ -566,27 +566,15 @@ extension PlayerView {
     }
 
     @ViewBuilder private var moreMenuDownloadRow: some View {
-        #if !os(tvOS) && ENABLE_DOWNLOADS
-        Button {
-            showMoreMenu = false
-            downloadService.download(video: vm.playerInfo?.video ?? video)
-        } label: {
-            Group {
-                if downloadService.state.isActive {
-                    Label("Downloading…", systemImage: AppSymbol.download)
-                } else {
-                    Label("Download to Gallery", systemImage: AppSymbol.download)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .contentShape(Rectangle())
+        #if os(iOS)
+        if canDownload {
+            DownloadMenuItem(video: shownVideo, downloads: playerState.downloads) { showMoreMenu = false }
+                .labelStyle(MoreMenuRowLabelStyle())
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier(AccessibilityID.Downloads.menuRow)
+            Divider()
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.primary)
-        .disabled(downloadService.state.isActive)
-        .accessibilityIdentifier("player.moreMenu.downloadButton")
-        Divider()
         #endif
     }
 
@@ -746,3 +734,15 @@ extension PlayerView {
         #endif
     }
 }
+
+#if os(iOS)
+/// Makes the whole width of a row in the more menu tappable.
+private struct MoreMenuRowLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Label(configuration)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .contentShape(Rectangle())
+    }
+}
+#endif

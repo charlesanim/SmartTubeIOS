@@ -186,6 +186,7 @@ enum AppSymbol {
     static let shareArrow = "arrowshape.turn.up.right"
     static let copyDoc = "doc.on.doc"
     static let download = "arrow.down.to.line"
+    static let downloaded = "checkmark.circle.fill"
     static let watchLater = "clock.badge"
     static let audioOnly = "waveform.circle"
     static let rename = "pencil"

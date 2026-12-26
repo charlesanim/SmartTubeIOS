@@ -15,7 +15,7 @@ extension PlayerView {
     var usesWatchPage: Bool { horizontalSizeClass == .compact && verticalSizeClass == .regular }
 
     /// The video as it is now: auto-advance changes it under the view.
-    private var shownVideo: Video {
+    var shownVideo: Video {
         let opened = vm.currentVideo ?? video
         // The player's answer has the description, but no age and sometimes no channel.
         guard var loaded = vm.playerInfo?.video, loaded.id == opened.id else { return opened }
@@ -25,6 +25,9 @@ extension PlayerView {
         if loaded.channelAvatarURL == nil { loaded.channelAvatarURL = opened.channelAvatarURL }
         return loaded
     }
+
+    /// A stream that is still running has no end to download to.
+    var canDownload: Bool { !(vm.playerInfo?.isLiveNow ?? shownVideo.isLive) }
 
     private var shownChannelId: String? { vm.watchPage?.channelId ?? shownVideo.channelId }
 
@@ -125,6 +128,7 @@ extension PlayerView {
                     onSubscribe: toggleSubscription,
                     onLike: { vm.like() },
                     onDislike: { vm.dislike() },
+                    downloads: canDownload ? playerState.downloads : nil,
                     onMore: { showMoreMenu = true })
                 watchPageCards
                 ForEach(relatedVideos) { related in

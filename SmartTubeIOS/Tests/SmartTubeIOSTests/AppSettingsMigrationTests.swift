@@ -209,4 +209,24 @@ struct AppSettingsMigrationTests {
         #expect(settings.sponsorBlockEnabled == defaults.sponsorBlockEnabled)
         #expect(settings.settingsVersion == 0, "Empty JSON should yield settingsVersion=0 (migration sentinel)")
     }
+
+    // MARK: - Background playback
+
+    @Test("Settings from before version 2 get the platform's default for background playback")
+    func oldSettingsPlayInBackground() {
+        var settings = AppSettings()
+        settings.settingsVersion = 1
+        settings.backgroundPlaybackEnabled = false
+        settings.migrate()
+        #expect(settings.backgroundPlaybackEnabled == AppSettings.playsInBackgroundByDefault)
+        #expect(settings.settingsVersion == AppSettings.currentVersion)
+    }
+
+    @Test("Background playback stays off once it was turned off")
+    func laterChoiceIsKept() {
+        var settings = AppSettings()
+        settings.backgroundPlaybackEnabled = false
+        settings.migrate()
+        #expect(!settings.backgroundPlaybackEnabled)
+    }
 }

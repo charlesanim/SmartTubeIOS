@@ -45,10 +45,8 @@ public struct VideoCardView: View {
     @State private var playlistEdit: PlaylistEdit?
     /// Index into `video.thumbnailFallbackURLs`. -1 = use primary `thumbnailURL`.
     @State private var thumbnailFallbackIndex: Int = -1
-    #if !os(tvOS)
-    #if ENABLE_DOWNLOADS
-    @Environment(VideoDownloadService.self) private var downloadService
-    #endif
+    #if os(iOS)
+    @Environment(PlayerStateStore.self) private var playerState
     #endif
     #if os(tvOS)
     @FocusState private var isFocused: Bool
@@ -319,17 +317,8 @@ public struct VideoCardView: View {
                     }
                 }
             }
-            #if !os(tvOS) && ENABLE_DOWNLOADS
-            Button {
-                downloadService.download(video: video)
-            } label: {
-                if downloadService.state.isActive {
-                    Label("Downloading…", systemImage: AppSymbol.download)
-                } else {
-                    Label("Download to Gallery", systemImage: AppSymbol.download)
-                }
-            }
-            .disabled(downloadService.state.isActive)
+            #if os(iOS)
+            if !video.isLive, !video.isUpcoming { DownloadMenuItem(video: video, downloads: playerState.downloads) }
             #endif
         } preview: {
             Group {

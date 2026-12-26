@@ -22,6 +22,7 @@ public struct LibraryView: View {
     @State private var queueVideosCount: Int = 0
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
+    @Environment(PlayerStateStore.self) private var playerState
     #endif
     #if os(tvOS)
     @FocusState private var focusedSection: LibrarySection?
@@ -34,9 +35,8 @@ public struct LibraryView: View {
         case rss = "RSS Feeds"
         case downloads = "Downloads"
 
-        #if os(tvOS) || !ENABLE_DOWNLOADS
-        // Downloads saves to Photos library — not supported on tvOS, and compiled out of
-        // App Store builds (guideline 5.2.3). Exclude the chip by hiding it from allCases.
+        #if !os(iOS)
+        // Downloading is for the iPhone and iPad.
         static var allCases: [LibrarySection] {
             [.subscriptions, .history, .playlists, .rss]
         }
@@ -217,6 +217,16 @@ public struct LibraryView: View {
                     type: section.browseSectionType
                 ))
         }
+        #if os(iOS)
+        // Initially too: the library may not have been open yet.
+        .onChange(of: playerState.downloads.isShowingList, initial: true) { _, isShowing in
+            guard isShowing else { return }
+            selectedPlaylist = nil
+            channelDestination = nil
+            selectedSection = .downloads
+            playerState.downloads.isShowingList = false
+        }
+        #endif
         .onChange(of: store.settings.hideMostRelevantSection) { _, _ in
             guard selectedSection == .subscriptions else { return }
             browseVM.reload(
@@ -354,9 +364,8 @@ public struct LibraryView: View {
 
 extension LibraryView {
     @ViewBuilder fileprivate var downloadsContent: some View {
-        #if ENABLE_DOWNLOADS
+        #if os(iOS)
         DownloadsView()
-            .environment(DownloadStore.shared)
         #endif
     }
 }

@@ -1,5 +1,3 @@
-// Downloading is compiled out (App Store guideline 5.2.3). Define ENABLE_DOWNLOADS to build it.
-#if ENABLE_DOWNLOADS
 import Foundation
 import Observation
 
@@ -61,7 +59,7 @@ public struct DownloadedVideo: Codable, Sendable, Identifiable {
 ///
 /// `VideoDownloadService` calls `add(_:)` after a successful save.
 /// `DownloadsView` calls `remove(videoId:)` when the user swipes to delete.
-/// `PlaybackViewModel+Loading` reads `Video.localFileURL` (populated by
+/// `PlaybackViewModel+Downloads` reads `Video.localFileURL` (populated by
 /// `DownloadedVideo.video`) to skip the network fetch entirely.
 @Observable
 @MainActor
@@ -70,16 +68,20 @@ public final class DownloadStore {
 
     public private(set) var entries: [DownloadedVideo] = []
 
-    private var downloadsDirectory: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("SmartTubeDownloads")
-    }
+    private let downloadsDirectory: URL
 
     private var manifestURL: URL {
         downloadsDirectory.appendingPathComponent("manifest.json")
     }
 
-    private init() {
+    private convenience init() {
+        self.init(
+            directory: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("SmartTubeDownloads"))
+    }
+
+    init(directory: URL) {
+        downloadsDirectory = directory
         loadManifest()
     }
 
@@ -96,6 +98,22 @@ public final class DownloadStore {
         return downloadsDirectory.appendingPathComponent("\(encoded).mp4")
     }
 
+    public func contains(_ videoId: String) -> Bool { entries.contains { $0.videoId == videoId } }
+
+    /// Creates the folder for the files. They can be large and downloaded again, so backups skip them.
+    public func prepareDirectory() throws {
+        try FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
+        var directory = downloadsDirectory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+    }
+
+    /// Where the picture for a download is kept, so that it shows without a connection.
+    public func thumbnailFileURL(for videoId: String) -> URL {
+        destinationURL(for: videoId).deletingPathExtension().appendingPathExtension("jpg")
+    }
+
     /// Adds or replaces a download record and persists the manifest.
     public func add(_ entry: DownloadedVideo) {
         entries.removeAll { $0.videoId == entry.videoId }
@@ -107,6 +125,7 @@ public final class DownloadStore {
     public func remove(videoId: String) {
         if let entry = entries.first(where: { $0.videoId == videoId }) {
             try? FileManager.default.removeItem(at: entry.fileURL)
+            try? FileManager.default.removeItem(at: thumbnailFileURL(for: videoId))
         }
         entries.removeAll { $0.videoId == videoId }
         saveManifest()
@@ -120,36 +139,15 @@ public final class DownloadStore {
         else {
             return
         }
-        // Migrate entries whose stored fileURL no longer exists on disk.
-        // The old destinationURL used a character-filter sanitiser; the new one uses
-        // percent-encoding. For standard YouTube IDs these are identical, but migrate
-        // any edge-case entries by trying the new path before dropping them.
-        let fm = FileManager.default
-        var migrated: [DownloadedVideo] = []
-        for entry in decoded {
-            if fm.fileExists(atPath: entry.fileURL.path) {
-                migrated.append(entry)
-            } else {
-                let newURL = destinationURL(for: entry.videoId)
-                if fm.fileExists(atPath: newURL.path) {
-                    var updated = entry
-                    // DownloadedVideo is a struct — recreate with the corrected fileURL.
-                    let corrected = DownloadedVideo(
-                        videoId: entry.videoId,
-                        title: entry.title,
-                        channelTitle: entry.channelTitle,
-                        thumbnailURL: entry.thumbnailURL,
-                        duration: entry.duration,
-                        fileURL: newURL,
-                        downloadedAt: entry.downloadedAt
-                    )
-                    _ = updated  // silence unused warning
-                    migrated.append(corrected)
-                }
-                // If neither path exists, the file was deleted — drop the entry.
-            }
+        // iOS moves the app's folder when the app is updated or installed again, so the stored paths go stale.
+        entries = decoded.compactMap { entry in
+            let fileURL = destinationURL(for: entry.videoId)
+            guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+            return DownloadedVideo(
+                videoId: entry.videoId, title: entry.title, channelTitle: entry.channelTitle,
+                thumbnailURL: entry.thumbnailURL, duration: entry.duration, fileURL: fileURL,
+                downloadedAt: entry.downloadedAt)
         }
-        entries = migrated
     }
 
     private func saveManifest() {
@@ -159,4 +157,3 @@ public final class DownloadStore {
         try? data.write(to: manifestURL, options: .atomic)
     }
 }
-#endif  // ENABLE_DOWNLOADS

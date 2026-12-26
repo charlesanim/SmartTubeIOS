@@ -104,10 +104,25 @@ struct PlayerAVLayerView: UIViewRepresentable {
 final class PiPDelegate: NSObject, AVPictureInPictureControllerDelegate {
     private let onActiveChange: (Bool) -> Void
     private let onDidStart: (() -> Void)?
+    private let onWillStart: (() -> Void)?
 
-    init(onActiveChange: @escaping (Bool) -> Void, onDidStart: (() -> Void)? = nil) {
+    init(
+        onActiveChange: @escaping (Bool) -> Void, onWillStart: (() -> Void)? = nil, onDidStart: (() -> Void)? = nil
+    ) {
         self.onActiveChange = onActiveChange
+        self.onWillStart = onWillStart
         self.onDidStart = onDidStart
+    }
+
+    /// Comes before the app leaves the screen, when that is what starts Picture in Picture.
+    func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        onWillStart?()
+    }
+
+    func pictureInPictureController(
+        _ controller: AVPictureInPictureController, failedToStartPictureInPictureWithError error: any Error
+    ) {
+        onActiveChange(false)
     }
 
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {

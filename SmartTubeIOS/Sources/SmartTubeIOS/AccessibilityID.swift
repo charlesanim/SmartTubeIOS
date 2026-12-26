@@ -54,11 +54,19 @@ enum AccessibilityID {
         static let likeButton = "watchPage.likeButton"
         static let dislikeButton = "watchPage.dislikeButton"
         static let shareButton = "watchPage.shareButton"
+        static let downloadButton = "watchPage.downloadButton"
         static let commentsCard = "watchPage.commentsCard"
         static let chaptersCard = "watchPage.chaptersCard"
         static let liveChatCard = "watchPage.liveChatCard"
         static let transcriptCard = "watchPage.transcriptCard"
         static let relatedCard = "watchPage.relatedCard"
+    }
+
+    enum Downloads {
+        static let emptyState = "downloads.emptyState"
+        static let menuRow = "player.moreMenu.downloadButton"
+
+        static func row(_ id: String) -> String { "downloads.videoRow.\(id)" }
     }
 
     enum Channel {
