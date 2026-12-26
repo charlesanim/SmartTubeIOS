@@ -14,10 +14,12 @@ struct ThumbnailFillView: View {
     let primaryURL: URL?
     /// Ordered fallbacks tried after `primaryURL` fails.
     var fallbackURLs: [URL] = []
+    /// Shown while loading and once every URL has failed.
+    var placeholder = CachedThumbnail.defaultPlaceholder
 
     var body: some View {
         GeometryReader { geo in
-            CachedThumbnail(urls: [primaryURL].compactMap { $0 } + fallbackURLs)
+            CachedThumbnail(urls: [primaryURL].compactMap { $0 } + fallbackURLs, placeholder: placeholder)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
         }

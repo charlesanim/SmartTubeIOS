@@ -7,11 +7,13 @@ import SwiftUI
 // `SettingsStore` directly and updates while the root list is covered.
 
 enum SettingsPage: String {
-    case player, interface, general, notifications, sponsorBlock, deArrow, dislikes, parentalControls, experimental, about
+    case player, shorts, interface, general, notifications, sponsorBlock, deArrow, dislikes, parentalControls,
+        experimental, about
 
     var title: LocalizedStringKey {
         switch self {
         case .player: "Player"
+        case .shorts: "Shorts"
         case .interface: "Interface"
         case .general: "General"
         case .notifications: "Notifications"
@@ -33,6 +35,7 @@ enum SettingsPage: String {
     var icon: Icon {
         switch self {
         case .player: .symbol(AppSymbol.playerSettings, .red)
+        case .shorts: .symbol(AppSymbol.shortsTab, .red)
         case .interface: .symbol(AppSymbol.interfaceSettings, .blue)
         case .general: .symbol(AppSymbol.settings, .gray)
         case .notifications: .symbol(AppSymbol.notificationSettings, .red)
@@ -49,6 +52,12 @@ enum SettingsPage: String {
     var destination: some View {
         switch self {
         case .player: PlayerSettingsPage()
+        case .shorts:
+            #if os(iOS)
+            SettingsPageForm(page: .shorts) { ShortsSettingsSection() }
+            #else
+            EmptyView()
+            #endif
         case .interface: InterfaceSettingsPage()
         case .general: GeneralSettingsPage()
         case .notifications:
@@ -436,8 +445,12 @@ struct InterfaceSettingsPage: View {
                 Text("Appearance")
             }
             Section {
-                Toggle("Hide Shorts", isOn: $store.settings.hideShorts)
+                Toggle("Hide Shorts in Feeds", isOn: $store.settings.hideShorts)
                     .accessibilityIdentifier("settings.hideShortsToggle")
+                #if os(iOS)
+                Toggle("Hide Shorts Tab", isOn: $store.settings.hideShortsTab)
+                    .accessibilityIdentifier(AccessibilityID.Settings.hideShortsTabToggle)
+                #endif
                 Toggle("Hide Live Shorts", isOn: $store.settings.hideLiveShorts)
                     .accessibilityIdentifier("settings.hideLiveShortsToggle")
                 Toggle("Hide Video Premieres", isOn: $store.settings.hideVideoPremieres)

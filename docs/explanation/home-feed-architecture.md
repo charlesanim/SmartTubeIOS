@@ -54,7 +54,8 @@ public struct BrowseSection {
 ### Key Methods in InnerTubeAPI
 - `fetchHome(continuationToken)` - Single VideoGroup (flat parse)
 - `fetchHomeRows(continuationToken)` - **[VideoGroup]** - Multiple horizontal shelves
-- `fetchShorts()` - Shorts feed of the account (`reel/reel_item_watch`, then `reel/reel_watch_sequence` per page), with a "#shorts" search as fallback
+- `fetchShorts()` - the Shorts *shelf* (Home/Browse rows): the first page of YouTube's Shorts sequence, with titles, personalised when signed in; a "#shorts" search is the fallback
+- `fetchShortsFeed(seedVideoId:)` / `fetchShortsFeedMore(continuation:)` - the Shorts *player* feed (Shorts tab, tapped shelf Shorts). Uses the same sequence on TVHTML5 (`reel/reel_item_watch` for a seedless start, `reel/reel_watch_sequence` for pages; follow-up pages must send `continuation`, not `sequenceParams`). The "#shorts" search is its last-resort fallback. See `ShortsFeedViewModel`.
 - `fetchSubscriptions()` - Browse ID: `"FEsubscriptions"`
 - `fetchHistory()` - Browse ID: `"FEhistory"`
 - `fetchMusic()` - Browse ID: `"FEmusic_home"`

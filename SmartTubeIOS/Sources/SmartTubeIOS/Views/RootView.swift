@@ -30,7 +30,11 @@ public struct RootView: View {
             #endif
         }
         .environment(\.isLandscapeLayout, isLandscapeLayout)
-        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isLandscapeLayout = $0 }
+        .onGeometryChange(for: Bool.self) {
+            $0.size.width > $0.size.height
+        } action: {
+            isLandscapeLayout = $0
+        }
         .tint(store.settings.accentColor.color)
         .preferredColorScheme(store.settings.themeName.colorScheme)
         .sheet(isPresented: .constant(!auth.isSignedIn && requiresAuth)) {
@@ -57,15 +61,27 @@ public struct RootView: View {
 
 enum AppSection: String, CaseIterable, Identifiable {
     case home = "Home"
+    case shorts = "Shorts"
     case search = "Search"
     case library = "Library"
     case settings = "Settings"
 
     var id: String { rawValue }
 
+    /// Sections shown as tabs / sidebar rows. Shorts is a touch-first vertical feed,
+    /// so it is iOS/iPadOS/Catalyst only, and the user can hide it (Settings › Interface).
+    static func tabs(hidingShorts hideShorts: Bool = false) -> [AppSection] {
+        #if os(iOS)
+        hideShorts ? allCases.filter { $0 != .shorts } : allCases
+        #else
+        allCases.filter { $0 != .shorts }
+        #endif
+    }
+
     var icon: String {
         switch self {
         case .home: return AppSymbol.home
+        case .shorts: return AppSymbol.shortsTab
         case .search: return AppSymbol.search
         case .library: return AppSymbol.library
         case .settings: return AppSymbol.settings
@@ -76,6 +92,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     func destination(api: InnerTubeAPI) -> some View {
         switch self {
         case .home: HomeView(api: api).pageBackground()
+        case .shorts: ShortsTabView(api: api)
         case .search: SearchView().pageBackground()
         case .library: LibraryView().pageBackground()
         case .settings: SettingsView().pageBackground(grouped: true)
@@ -147,7 +164,7 @@ struct MainTabView: View {
         )
         #endif
         TabView(selection: $selectedTab) {
-            ForEach(AppSection.allCases) { section in
+            ForEach(AppSection.tabs(hidingShorts: store.settings.hideShortsTab)) { section in
                 NavigationStack { section.destination(api: api) }
                     .id(section == .settings ? settingsVisit : 0)
                     // Capture the bottom safe-area inset as seen from inside the tab
@@ -182,7 +199,16 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: .activeChannelDidChange)) { _ in
             selectedTab = .home
         }
+        .onChange(of: store.settings.hideShortsTab) { _, hidden in
+            if hidden, selectedTab == .shorts { selectedTab = .home }
+        }
         #if os(iOS)
+        // Like the official app, opening Shorts closes the mini player.
+        .onChange(of: selectedTab) { _, tab in
+            guard tab == .shorts else { return }
+            if tosState.presentation == .miniPlayer { tosState.stop() }
+            if playerState.presentation == .miniPlayer { playerState.stop() }
+        }
         // App Intents / Spotlight (see AppEntry.handleOpenURL).
         .onReceive(NotificationCenter.default.publisher(for: .smartTubeOpenSearch)) { note in
             guard let query = note.userInfo?["query"] as? String else { return }
@@ -354,7 +380,7 @@ struct MainTVTabView: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            ForEach(AppSection.allCases) { section in
+            ForEach(AppSection.tabs()) { section in
                 NavigationStack { section.destination(api: api) }
                     .id(section == .settings ? settingsVisit : 0)
                     .tabItem {
@@ -389,11 +415,13 @@ struct MainSidebarView: View {
     /// video changes.
     @State private var tosPlayerFallbackVideoId: String? = nil
 
+    private var sections: [AppSection] { AppSection.tabs(hidingShorts: store.settings.hideShortsTab) }
+
     var body: some View {
         @Bindable var browseVM = browseVM
         ZStack {
             NavigationSplitView {
-                List(AppSection.allCases, selection: $selectedSection) { section in
+                List(sections, selection: $selectedSection) { section in
                     Label(section.rawValue, systemImage: section.icon)
                         .tag(section)
                 }
@@ -416,6 +444,9 @@ struct MainSidebarView: View {
             .environment(searchVM)
             .onReceive(NotificationCenter.default.publisher(for: .activeChannelDidChange)) { _ in
                 selectedSection = .home
+            }
+            .onChange(of: store.settings.hideShortsTab) { _, hidden in
+                if hidden, selectedSection == .shorts { selectedSection = .home }
             }
 
             // Full-window player overlay — avoids macOS sheet coordinate issues that

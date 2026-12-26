@@ -19,20 +19,6 @@ struct CommentsOverlayView: View {
     #endif
     var accessibilityId: String? = nil
 
-    #if !os(tvOS)
-    /// YouTube's limit for one comment.
-    private static let maxCommentLength = 10_000
-
-    /// What the open composer writes.
-    private struct Draft: Identifiable {
-        let id = UUID()
-        let videoId: String
-        /// Nil for a new comment.
-        let repliesTo: Comment?
-    }
-    @State private var draft: Draft?
-    #endif
-
     var body: some View {
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.5)
@@ -42,14 +28,7 @@ struct CommentsOverlayView: View {
             VStack(spacing: 0) {
                 header
                 Divider()
-                content
-                #if !os(tvOS)
-                if canPost, controller.areCommentsOn {
-                    Divider()
-                    PublicPostButton(title: "Add a comment…") { startDraft(repliesTo: nil) }
-                        .accessibilityIdentifier(AccessibilityID.Comments.addButton)
-                }
-                #endif
+                CommentsList(controller: controller, canPost: canPost, maxHeight: 400)
             }
             .background(.regularMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 16))
@@ -63,9 +42,6 @@ struct CommentsOverlayView: View {
         }
         .ignoresSafeArea()
         .accessibilityIdentifier(accessibilityId)
-        #if !os(tvOS)
-        .sheet(item: $draft) { composer(for: $0) }
-        #endif
     }
 
     // MARK: - Header
@@ -83,13 +59,24 @@ struct CommentsOverlayView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
             Spacer()
-            if controller.canSort { sortMenu } else { Color.clear.frame(width: 44, height: 44) }
+            if controller.canSort {
+                CommentsSortMenu(controller: controller)
+            } else {
+                Color.clear.frame(width: 44, height: 44)
+            }
         }
         .overlay { Text("Comments").fontWeight(.semibold) }
         .padding(.horizontal, 4)
     }
+}
 
-    private var sortMenu: some View {
+// MARK: - CommentsSortMenu
+
+/// Switches between the top and the newest comments.
+struct CommentsSortMenu: View {
+    let controller: CommentsController
+
+    var body: some View {
         Menu {
             Picker(
                 "Sort comments", selection: Binding(get: { controller.sort }, set: { controller.setSort($0) })
@@ -111,6 +98,48 @@ struct CommentsOverlayView: View {
         }
         .accessibilityIdentifier(AccessibilityID.Comments.sortMenu)
     }
+}
+
+// MARK: - CommentsList
+
+/// The comments of `CommentsOverlayView` and the Shorts sheet: threads with replies that load
+/// batch by batch, and the button to write one.
+struct CommentsList: View {
+    let controller: CommentsController
+    /// Whether the viewer may write; false when signed out and in incognito.
+    let canPost: Bool
+    /// Limits the list's height; nil fills the space.
+    var maxHeight: CGFloat?
+
+    #if !os(tvOS)
+    /// YouTube's limit for one comment.
+    private static let maxCommentLength = 10_000
+
+    /// What the open composer writes.
+    private struct Draft: Identifiable {
+        let id = UUID()
+        let videoId: String
+        /// Nil for a new comment.
+        let repliesTo: Comment?
+    }
+    @State private var draft: Draft?
+    #endif
+
+    var body: some View {
+        VStack(spacing: 0) {
+            content
+            #if !os(tvOS)
+            if canPost, controller.areCommentsOn {
+                Divider()
+                PublicPostButton(title: "Add a comment…") { startDraft(repliesTo: nil) }
+                    .accessibilityIdentifier(AccessibilityID.Comments.addButton)
+            }
+            #endif
+        }
+        #if !os(tvOS)
+        .sheet(item: $draft) { composer(for: $0) }
+        #endif
+    }
 
     // MARK: - List
 
@@ -130,7 +159,7 @@ struct CommentsOverlayView: View {
                 }
                 .padding()
             }
-            .frame(maxHeight: 400)
+            .frame(maxHeight: maxHeight ?? .infinity)
         } else if controller.isLoading {
             ProgressView()
                 .padding(40)

@@ -5,7 +5,10 @@ import SwiftUI
 /// Video thumbnail that fills its frame, from `ImageStore.thumbnails`. Shows the first of
 /// `urls` that loads, and a gray area until then. Clip it to the frame.
 struct CachedThumbnail: View {
+    static let defaultPlaceholder = Color.secondary.opacity(0.2)
+
     let urls: [URL]
+    var placeholder = Self.defaultPlaceholder
     @State private var loaded: (urls: [URL], image: CGImage)?
 
     private var image: CGImage? {
@@ -20,7 +23,7 @@ struct CachedThumbnail: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                Rectangle().fill(Color.secondary.opacity(0.2))
+                Rectangle().fill(placeholder)
             }
         }
         .task(id: urls) {

@@ -19,6 +19,7 @@ extension SettingsPage {
     var summary: LocalizedStringKey {
         switch self {
         case .player: "Choose how videos play and what happens when they end."
+        case .shorts: "Choose how the Shorts player behaves."
         case .interface: "Change how the app looks and which videos it shows."
         case .general: "Manage your watch history, sync and storage."
         case .notifications: "Get alerts when channels you subscribe to post videos."
@@ -52,6 +53,17 @@ extension SettingsPage {
                     .init(title: "Background", text: "Whether audio keeps playing after you leave the app."),
                 ] + compatibility
             )
+        case .shorts:
+            return SettingsPageInfo(
+                about: "Shorts is where you set how short videos play.",
+                items: [
+                    .init(
+                        title: "Playback",
+                        text:
+                            "Whether the next Short starts by itself, how the video fills the screen and whether sponsors are skipped."
+                    )
+                ]
+            )
         case .interface:
             return SettingsPageInfo(
                 about: "Interface is where you change how SmartTube looks and what appears in it.",
@@ -68,7 +80,8 @@ extension SettingsPage {
                     .init(title: "History", text: "Turn watch history on or off, or clear it from this device."),
                     .init(
                         title: "iCloud",
-                        text: "Keep subscriptions, RSS feeds, watch progress and your queue the same on all your devices."
+                        text:
+                            "Keep subscriptions, RSS feeds, watch progress and your queue the same on all your devices."
                     ),
                     .init(title: "Cache", text: "How much storage saved thumbnails may use."),
                 ]
@@ -82,7 +95,8 @@ extension SettingsPage {
             )
         case .sponsorBlock:
             return SettingsPageInfo(
-                about: "SponsorBlock skips parts of a video, such as sponsors and intros, that other viewers have marked.",
+                about:
+                    "SponsorBlock skips parts of a video, such as sponsors and intros, that other viewers have marked.",
                 items: [
                     .init(title: "Segments", text: "Turn SponsorBlock on or off."),
                     .init(title: "Categories", text: "What to do with each kind of segment."),

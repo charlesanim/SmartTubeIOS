@@ -207,19 +207,24 @@ extension InnerTubeAPI {
 
     // MARK: - Shorts
 
-    /// The Shorts feed of the signed-in account. Falls back to a search, which is not personal.
+    /// Shorts for the Home/Browse Shorts shelves: YouTube's own Shorts sequence
+    /// (personalised when signed in), falling back to the `#shorts` search.
     public func fetchShorts() async throws -> VideoGroup {
         do {
-            let group = try await fetchShortsFeed()
-            if !group.videos.isEmpty { return group }
-            tubeLog.notice("fetchShorts: feed is empty — trying search")
+            let shelf = try await fetchShortsShelf(continuation: nil)
+            if !shelf.videos.isEmpty { return shelf }
+            tubeLog.notice("fetchShorts: reel sequence returned no Shorts — using #shorts search")
         } catch {
-            tubeLog.notice("fetchShorts: feed failed (\(error, privacy: .public)) — trying search")
+            tubeLog.error(
+                "fetchShorts: reel sequence failed (\(String(describing: error), privacy: .public)) — using #shorts search"
+            )
         }
         return try await searchShorts()
     }
 
-    private func searchShorts() async throws -> VideoGroup {
+    /// The `#shorts` search (not personalised). Fallback for `fetchShorts()` and for
+    /// the Shorts player when the reel endpoints fail.
+    public func searchShorts() async throws -> VideoGroup {
         // Search "#shorts" with the YouTube Shorts duration filter (EgIYAQ== / sp=EgIYAQ%3D%3D).
         // WEB client videoRenderer items in search results rarely carry reelWatchEndpoint or
         // the SHORTS overlay style, so parseVideoRenderer leaves isShort=false for most of them
@@ -254,15 +259,15 @@ extension InnerTubeAPI {
         // so we can route the continuation to the correct client without retrying all.
         //
         // Prefix  Client         Auth needed
-        // "reel:" Shorts feed    yes (Bearer)
         // "stv:"  postTV         yes (Bearer)
         // "stvc:" postTVCategory no
         // "web:"  WEB browse     no
         // "srch:" search         no
+        // "reel:" reel sequence  optional (personalised when signed in)
         // ""      legacy         try-all (backward compat)
-        if continuationToken.hasPrefix(Self.shortsFeedTokenPrefix) {
-            return try await fetchShortsFeedPage(
-                token: String(continuationToken.dropFirst(Self.shortsFeedTokenPrefix.count)))
+        let shelfPrefix = ShortsSequenceParams.shelfTokenPrefix
+        if continuationToken.hasPrefix(shelfPrefix) {
+            return try await fetchShortsShelf(continuation: String(continuationToken.dropFirst(shelfPrefix.count)))
         }
         let (source, rawToken): (String, String) = {
             let tagged: [(String, String)] = [

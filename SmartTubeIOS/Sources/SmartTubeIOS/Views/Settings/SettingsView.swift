@@ -38,6 +38,9 @@ public struct SettingsView: View {
             #endif
             Section {
                 pageLink(.player)
+                #if os(iOS)
+                pageLink(.shorts)
+                #endif
                 pageLink(.interface)
                 pageLink(.general)
                 #if os(iOS)

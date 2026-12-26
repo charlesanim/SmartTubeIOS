@@ -31,7 +31,9 @@ struct CacheSettingsSection: View {
         } header: {
             Text("Cache")
         } footer: {
-            Text("Saved thumbnails and channel pictures load faster. When the limit is reached, the least used are replaced.")
+            Text(
+                "Saved thumbnails and channel pictures load faster. When the limit is reached, the least used are replaced."
+            )
         }
         .onAppear { updateBytesUsed() }
         .onChange(of: store.settings.thumbnailCacheLimit) { updateBytesUsed() }
