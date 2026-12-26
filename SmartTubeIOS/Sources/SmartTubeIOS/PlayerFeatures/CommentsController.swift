@@ -34,16 +34,28 @@ final class CommentsController {
 
     /// How to open the comments in each order. Empty until loaded, and when comments are turned off.
     private var tokens: [CommentSort: String] = [:]
+    /// Comments that YouTube accepted without saying which ID they got.
+    @ObservationIgnored private var idsUnknown: Set<String> = []
     /// Goes up when the list starts over, after which older answers no longer belong in it.
     @ObservationIgnored private var generation = 0
     /// The latest fetch; tests await it.
     @ObservationIgnored private(set) var loadTask: Task<Void, Never>?
 
+    /// How often to look for a comment that YouTube didn't confirm, and how long to wait each time.
+    private static let confirmationChecks = 3
+    private static let confirmationDelay = Duration.seconds(2)
+
     private let api: any CommentsService
+    private let sleep: @Sendable (Duration) async throws -> Void
     private let logError: (String) -> Void
 
-    init(api: any CommentsService, logError: @escaping (String) -> Void = { _ in }) {
+    init(
+        api: any CommentsService,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        logError: @escaping (String) -> Void = { _ in }
+    ) {
         self.api = api
+        self.sleep = sleep
         self.logError = logError
     }
 
@@ -149,9 +161,21 @@ final class CommentsController {
 
     // MARK: - Posting
 
+    /// A reply needs the comment's ID on YouTube.
+    func canReply(to comment: Comment) -> Bool { !idsUnknown.contains(comment.id) }
+
     /// Publishes a comment and shows it first. Throws `PublicPostError`.
     func post(_ text: String, videoId: String) async throws {
-        let posted = try await api.postComment(text, videoId: videoId) ?? ownComment(text)
+        let posted: Comment
+        do {
+            posted = try await api.postComment(text, videoId: videoId) ?? ownComment(text)
+        } catch PublicPostError.unconfirmed(let detail) {
+            logError("comment not confirmed: \(detail)")
+            guard let found = await findNewComment(text, videoId: videoId) else {
+                throw PublicPostError.unconfirmed(detail: detail)
+            }
+            posted = found
+        }
         guard videoId == self.videoId else { return }
         comments.insert(posted, at: 0)
     }
@@ -167,10 +191,26 @@ final class CommentsController {
         replies[threadId] = thread
     }
 
-    /// Stands in for a published comment that YouTube confirmed but didn't send back.
+    /// Looks among the newest comments for one with this text that is less than a minute old.
+    private func findNewComment(_ text: String, videoId: String) async -> Comment? {
+        for _ in 0..<Self.confirmationChecks {
+            guard (try? await sleep(Self.confirmationDelay)) != nil else { return nil }
+            guard let token = try? await api.fetchCommentTokens(videoId: videoId)[.newest],
+                let page = try? await api.fetchComments(token: token)
+            else { continue }
+            if let found = page.comments.first(where: { $0.text == text && $0.publishedTime.contains("second") }) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    /// Stands in for a published comment that YouTube didn't send back.
     private func ownComment(_ text: String) -> Comment {
-        Comment(
-            id: UUID().uuidString, author: String(localized: "You", bundle: .module), text: text,
+        let id = UUID().uuidString
+        idsUnknown.insert(id)
+        return Comment(
+            id: id, author: String(localized: "You", bundle: .module), text: text,
             publishedTime: String(localized: "Just now", bundle: .module))
     }
 }

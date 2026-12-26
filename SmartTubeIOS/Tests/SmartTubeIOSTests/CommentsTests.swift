@@ -100,7 +100,7 @@ struct CommentsParserTests {
         #expect(page.nextToken == "R2")
     }
 
-    @Test("A new comment counts only when YouTube says it was created")
+    @Test("A new comment counts unless YouTube says it failed")
     func posted() throws {
         let created = try json(
             #"""
@@ -118,7 +118,8 @@ struct CommentsParserTests {
         #expect(throws: PublicPostError.refused(reason: "Comment failed to post.", status: nil)) {
             try CommentsParser.posted(from: refused)
         }
-        #expect(throws: PublicPostError.unconfirmed) { try CommentsParser.posted(from: json("{}")) }
+        // The TV client's answer to a comment that did get posted.
+        #expect(try CommentsParser.posted(from: json(#"{"responseContext":{}}"#)) == nil)
     }
 }
 
@@ -142,9 +143,9 @@ struct PublicPostTests {
     @Test("Only failures that surely posted nothing are reported as such")
     func errors() {
         #expect(PublicPostError(APIError.httpError(403)) == .refused(reason: nil, status: 403))
-        #expect(PublicPostError(APIError.httpError(503)) == .unconfirmed)
+        #expect(PublicPostError(APIError.httpError(503)) == .unconfirmed(detail: "HTTP 503"))
         #expect(PublicPostError(URLError(.notConnectedToInternet)) == .offline)
-        #expect(PublicPostError(URLError(.timedOut)) == .unconfirmed)
+        #expect(PublicPostError(URLError(.timedOut)) == .unconfirmed(detail: "network -1001"))
         #expect(PublicPostError(PublicPostError.signedOut) == .signedOut)
     }
 
@@ -163,8 +164,13 @@ private actor FakeComments: CommentsService {
     private let tokens: [CommentSort: String]
     private(set) var requests: [String] = []
     private var postError: PublicPostError?
+    private let sendsPostsBack: Bool
 
-    init(_ pages: [String: CommentPage], tokens: [CommentSort: String] = [.top: "top", .newest: "new"]) {
+    init(
+        _ pages: [String: CommentPage], tokens: [CommentSort: String] = [.top: "top", .newest: "new"],
+        sendsPostsBack: Bool = true
+    ) {
+        self.sendsPostsBack = sendsPostsBack
         self.pages = pages
         self.tokens = tokens
     }
@@ -180,7 +186,7 @@ private actor FakeComments: CommentsService {
     }
     func postComment(_ text: String, videoId: String) throws -> VideoComment? {
         if let postError { throw postError }
-        return VideoComment(id: "mine", author: "@me", text: text)
+        return !sendsPostsBack ? nil : VideoComment(id: "mine", author: "@me", text: text)
     }
     func postReply(_ text: String, videoId: String, threadId: String) throws -> VideoComment? {
         VideoComment(id: "\(threadId).mine", author: "@me", text: text)
@@ -295,6 +301,32 @@ struct CommentsControllerTests {
         #expect(controller.replies["1"]?.comments.map(\.id) == ["1.mine"])
         #expect(controller.replies["1"]?.isExpanded == true)
         #expect(controller.replies["1"]?.nextToken == "replies-1")
+    }
+
+    @Test("A comment that YouTube doesn't send back shows, but can't be answered yet")
+    func postingWithoutAnswer() async throws {
+        let controller = await loaded(FakeComments(["top": page(["1"])], sendsPostsBack: false))
+        try await controller.post("hello", videoId: "v")
+        #expect(controller.comments.map(\.text) == ["hello", "1"])
+        #expect(controller.comments.map(controller.canReply) == [false, true])
+    }
+
+    @Test("An unconfirmed comment counts once it shows up among the newest")
+    func confirmation() async throws {
+        let mine = VideoComment(id: "real", author: "@me", text: "hello", publishedTime: "3 seconds ago")
+        let old = VideoComment(id: "old", author: "@b", text: "hello", publishedTime: "2 days ago")
+        let api = FakeComments(["top": page(["1"]), "new": CommentPage(comments: [old], nextToken: nil)])
+        await api.failPosts(with: .unconfirmed(detail: "HTTP 503"))
+        let controller = CommentsController(api: api, sleep: { _ in })
+        controller.load(videoId: "v")
+        await controller.loadTask?.value
+        await #expect(throws: PublicPostError.unconfirmed(detail: "HTTP 503")) {
+            try await controller.post("hello", videoId: "v")
+        }
+
+        await api.add(CommentPage(comments: [mine, old], nextToken: nil), for: "new")
+        try await controller.post("hello", videoId: "v")
+        #expect(controller.comments.map(\.id) == ["real", "1"])
     }
 
     @Test("A refused comment is not shown")
