@@ -79,6 +79,9 @@ public final class ChannelTabsViewModel {
     /// The search that `searchResults` belongs to. Empty when no search is showing.
     public private(set) var searchQuery = ""
 
+    /// Leaves Shorts out of the search results.
+    public var hidesShorts = false
+
     private let api: any ChannelTabsFetching
     private var channel: Channel?
     private var hideObserverTasks: [Task<Void, Never>] = []
@@ -118,7 +121,7 @@ public final class ChannelTabsViewModel {
             await posts.loadFirstPage { try await api.fetchChannelPosts(channelId: channel.id, continuationToken: $0) }
         case .search:
             guard !searchQuery.isEmpty else { return }
-            await searchResults.loadFirstPage(Self.searchPages(api, channel, searchQuery))
+            await searchResults.loadFirstPage(Self.searchPages(api, channel, searchQuery, hidesShorts: hidesShorts))
         }
     }
 
@@ -133,7 +136,8 @@ public final class ChannelTabsViewModel {
             }
         case .posts:
             await posts.loadMore { try await api.fetchChannelPosts(channelId: channel.id, continuationToken: $0) }
-        case .search: await searchResults.loadMore(Self.searchPages(api, channel, searchQuery))
+        case .search:
+            await searchResults.loadMore(Self.searchPages(api, channel, searchQuery, hidesShorts: hidesShorts))
         }
     }
 
@@ -159,10 +163,18 @@ public final class ChannelTabsViewModel {
     }
 
     private static func searchPages(
-        _ api: any ChannelTabsFetching, _ channel: Channel, _ query: String
+        _ api: any ChannelTabsFetching, _ channel: Channel, _ query: String, hidesShorts: Bool
     ) -> PagedList<Video>.Fetch {
         { token in
             var page = try await api.searchChannel(channelId: channel.id, query: query, continuationToken: token)
+            if hidesShorts {
+                page.items.removeAll(where: \.isShort)
+                // The list asks for more when its last video appears, so a page needs at least one.
+                while page.items.isEmpty, let next = page.nextPageToken {
+                    page = try await api.searchChannel(channelId: channel.id, query: query, continuationToken: next)
+                    page.items.removeAll(where: \.isShort)
+                }
+            }
             page.items = page.items.map { $0.attributed(to: channel) }
             return page
         }
@@ -175,6 +187,14 @@ public final class ChannelTabsViewModel {
                     guard let self, let videoId = note.userInfo?["videoId"] as? String else { continue }
                     self.live.removeAll { $0.id == videoId }
                     self.searchResults.removeAll { $0.id == videoId }
+                }
+            })
+        hideObserverTasks.append(
+            Task { [weak self] in
+                for await note in NotificationCenter.default.notifications(named: .hideChannelFromFeed) {
+                    guard let self, let channelId = note.userInfo?["channelId"] as? String else { continue }
+                    self.live.removeAll { $0.channelId == channelId }
+                    self.searchResults.removeAll { $0.channelId == channelId }
                 }
             })
     }

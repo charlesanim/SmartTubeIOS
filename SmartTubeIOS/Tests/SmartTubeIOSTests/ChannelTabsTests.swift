@@ -349,6 +349,12 @@ private actor FakeChannelTabs: ChannelTabsFetching {
         channelId: String, query: String, continuationToken: String?
     ) throws -> ChannelPage<Video> {
         calls.append("search \(channelId) \(query)")
+        if query == "shorts" {
+            let id = continuationToken ?? "short"
+            return ChannelPage(
+                items: [Video(id: id, title: id, channelTitle: "", isShort: continuationToken == nil)],
+                nextPageToken: continuationToken == nil ? "long" : nil)
+        }
         return ChannelPage(items: [Video(id: "hit-\(query)", title: query, channelTitle: "")])
     }
 }
@@ -406,6 +412,17 @@ struct ChannelTabsViewModelTests {
         await vm.load(.live)
         #expect(vm.live.error == nil)
         #expect(vm.live.items.map(\.id) == ["a"])
+    }
+
+    @Test("A page with only hidden Shorts is skipped")
+    func searchWithoutShorts() async {
+        let vm = ChannelTabsViewModel(api: api)
+        vm.show(channel)
+        await vm.search("shorts")
+        #expect(vm.searchResults.items.map(\.id) == ["short"])
+        vm.hidesShorts = true
+        await vm.search("shorts")
+        #expect(vm.searchResults.items.map(\.id) == ["long"])
     }
 
     @Test("A new search replaces the last one, and an empty one ends it")

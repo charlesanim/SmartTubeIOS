@@ -178,7 +178,7 @@ public final class NewVideoAlerts {
                 notShown += alert.videoIDs
             }
         }
-        if !notShown.isEmpty, generation == self.generation { await NewVideoAlertStore.shared.forget(notShown) }
+        if !notShown.isEmpty, generation == self.generation { await NewVideoAlertStore.shared.retry(notShown) }
     }
 
     /// Best effort: an alert whose image is missing or slow goes out without it.

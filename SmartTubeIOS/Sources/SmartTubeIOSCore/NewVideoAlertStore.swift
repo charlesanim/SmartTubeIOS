@@ -17,6 +17,8 @@ public actor NewVideoAlertStore: UserDefaultsBackedStore {
         var seenIDs: [String] = []
         /// Local follows only: when each channel's own feed last loaded.
         var channelChecks: [String: Date]?
+        /// Videos whose alert could not be shown. They are news however old they are.
+        var pendingIDs: Set<String>?
     }
 
     static let defaultsKey = "st_new_video_alerts"
@@ -64,6 +66,7 @@ public actor NewVideoAlertStore: UserDefaultsBackedStore {
         // Following a channel brings its older videos into the feed. They aren't news.
         let lastCheck = state.lastCheck ?? now
         let channelChecks = state.channelChecks ?? [:]
+        let pending = state.pendingIDs ?? []
 
         remember(feed.map(\.id))
         state.lastCheck = now
@@ -80,7 +83,8 @@ public actor NewVideoAlertStore: UserDefaultsBackedStore {
         var returned = Set<String>()
         return feed.filter { video in
             !known.contains(video.id)
-                && Self.isRecent(video, since: video.channelId.flatMap { channelChecks[$0] } ?? lastCheck)
+                && (pending.contains(video.id)
+                    || Self.isRecent(video, since: video.channelId.flatMap { channelChecks[$0] } ?? lastCheck))
                 && returned.insert(video.id).inserted
         }
     }
@@ -107,9 +111,10 @@ public actor NewVideoAlertStore: UserDefaultsBackedStore {
         persist()
     }
 
-    /// Makes videos new again whose alert could not be shown, so that the next check returns them.
-    public func forget(_ ids: [String]) {
+    /// Makes the next check return these videos again, because their alert could not be shown.
+    public func retry(_ ids: [String]) {
         state.seenIDs.removeAll { ids.contains($0) }
+        state.pendingIDs = (state.pendingIDs ?? []).union(ids)
         persist()
     }
 
@@ -124,5 +129,6 @@ public actor NewVideoAlertStore: UserDefaultsBackedStore {
         let latest = ids.filter { kept.insert($0).inserted }
         let older = state.seenIDs.filter { !kept.contains($0) }
         state.seenIDs = latest + older.prefix(Self.retainedOldIDs)
+        state.pendingIDs?.subtract(ids)
     }
 }

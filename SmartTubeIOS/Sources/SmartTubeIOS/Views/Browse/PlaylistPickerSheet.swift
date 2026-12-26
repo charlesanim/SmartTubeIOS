@@ -43,7 +43,7 @@ struct PlaylistPickerSheet: View {
                 } else {
                     List {
                         Button {
-                            accountAtCreation = WatchLaterMembershipStore.shared.account
+                            identityAtCreation = .current
                             playlistEdit = .create(videoIds: [video.id])
                         } label: {
                             Label(
@@ -91,7 +91,7 @@ struct PlaylistPickerSheet: View {
 
     @State private var isSubmitting = false
     @State private var playlistEdit: PlaylistEdit?
-    @State private var accountAtCreation: Int?
+    @State private var identityAtCreation: PostingIdentity?
 
     private func load() async {
         do {
@@ -110,11 +110,12 @@ struct PlaylistPickerSheet: View {
         isSubmitting = true
         let watchLater = WatchLaterMembershipStore.shared
         let account = watchLater.account
+        let identity = PostingIdentity.current
         Task {
             do {
                 try await api.addToPlaylist(playlistId: playlist.id, videoId: video.id)
-                // Another account became active: what follows would act on its playlists.
-                guard watchLater.account == account else { return dismiss() }
+                // Another account or channel became active: what follows would act on its playlists.
+                guard identity == .current else { return dismiss() }
                 if playlist.id == "WL" { watchLater.markSaved(video, setVideoId: nil, account: account) }
                 try await removeFromSourceIfMoving()
                 onFinished(.success(playlist))
@@ -127,8 +128,8 @@ struct PlaylistPickerSheet: View {
 
     /// The new playlist already has the video in it.
     private func finishCreating(_ playlist: PlaylistInfo) {
-        // Another account became active: what follows would act on its playlists.
-        guard WatchLaterMembershipStore.shared.account == accountAtCreation else { return dismiss() }
+        // Another account or channel became active: what follows would act on its playlists.
+        guard identityAtCreation == .current else { return dismiss() }
         isSubmitting = true
         Task {
             do {

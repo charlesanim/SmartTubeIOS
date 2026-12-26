@@ -37,9 +37,13 @@ struct NewVideoAlertTests {
     func failedAlert() async {
         let store = makeStore()
         _ = await check(store, [makeVideo("old")])
-        #expect(await check(store, [makeVideo("new"), makeVideo("old")], after: 60) == ["new"])
-        await store.forget(["new"])
-        #expect(await check(store, [makeVideo("new"), makeVideo("old")], after: 120) == ["new"])
+        let days: Double = 24 * 3_600
+        let feed = [makeVideo("new", hoursAgo: -24), makeVideo("old")]
+        #expect(await check(store, feed, after: 4 * days) == ["new"])
+        await store.retry(["new"])
+        // Too old for an ordinary video by now.
+        #expect(await check(store, feed, after: 4 * days + 60) == ["new"])
+        #expect(await check(store, feed, after: 4 * days + 120).isEmpty)
     }
 
     @Test("The first check only sets the baseline")

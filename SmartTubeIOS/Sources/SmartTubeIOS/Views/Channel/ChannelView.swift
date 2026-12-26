@@ -61,6 +61,7 @@ public struct ChannelView: View {
         }
         .navigationTitle(vm.channel?.title ?? "Channel")
         .onAppear { vm.load(channelId: channelId) }
+        .onChange(of: store.settings.hideShorts, initial: true) { _, hidesShorts in tabs.hidesShorts = hidesShorts }
         .onChange(of: vm.channel?.id, initial: true) {
             guard let channel = vm.channel else { return }
             tabs.show(channel)
@@ -227,9 +228,7 @@ public struct ChannelView: View {
             emptyMessage: String(localized: "No videos found for \"\(tabs.searchQuery)\"", bundle: .module),
             load: { await tabs.load(.search) }, loadMore: { await tabs.loadMore(.search) },
             content: { videos in
-                VideoGridSection(
-                    videos: videos.filter { !store.settings.hideShorts || !$0.isShort }, onSelect: openVideo,
-                    loadMore: { loadMore(.search) })
+                VideoGridSection(videos: videos, onSelect: openVideo, loadMore: { loadMore(.search) })
             }
         )
     }

@@ -86,34 +86,53 @@ struct ChannelPlaylistsGrid: View {
     let onSelect: (PlaylistInfo) -> Void
     let onReachEnd: () -> Void
 
-    @Environment(SettingsStore.self) private var store
-    @Environment(\.isLandscapeLayout) private var isLandscapeLayout
+    #if os(tvOS)
+    private static let columnCount = 4
 
-    private var columns: [GridItem] {
-        #if os(tvOS)
-        videoGridColumns
-        #else
-        videoGridColumns(store.settings, landscape: isLandscapeLayout)
-        #endif
-    }
-
+    // Rows, not LazyVGrid: the focus engine can't reach its first row — see VideoGridSection.
     var body: some View {
-        LazyVGrid(columns: columns, spacing: videoGridRowSpacing) {
-            ForEach(playlists) { playlist in
-                Button {
-                    onSelect(playlist)
-                } label: {
-                    card(playlist)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier(AccessibilityID.Channel.playlistCard(playlist.id))
-                .onAppear {
-                    if playlist.id == playlists.last?.id { onReachEnd() }
+        LazyVStack(alignment: .leading, spacing: videoGridRowSpacing) {
+            ForEach(Array(stride(from: 0, to: playlists.count, by: Self.columnCount)), id: \.self) { start in
+                HStack(alignment: .top, spacing: videoGridRowSpacing) {
+                    ForEach(start..<start + Self.columnCount, id: \.self) { index in
+                        if index < playlists.count {
+                            button(playlists[index]).frame(maxWidth: .infinity)
+                        } else {
+                            Color.clear.frame(maxWidth: .infinity)
+                        }
+                    }
                 }
             }
         }
+        .padding()
+        .focusSection()
+    }
+    #else
+    @Environment(SettingsStore.self) private var store
+    @Environment(\.isLandscapeLayout) private var isLandscapeLayout
+
+    var body: some View {
+        LazyVGrid(
+            columns: videoGridColumns(store.settings, landscape: isLandscapeLayout), spacing: videoGridRowSpacing
+        ) {
+            ForEach(playlists) { button($0) }
+        }
         .id(isLandscapeLayout)  // reset on column-count change — see VideoGridSection (#82)
         .padding()
+    }
+    #endif
+
+    private func button(_ playlist: PlaylistInfo) -> some View {
+        Button {
+            onSelect(playlist)
+        } label: {
+            card(playlist)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(AccessibilityID.Channel.playlistCard(playlist.id))
+        .onAppear {
+            if playlist.id == playlists.last?.id { onReachEnd() }
+        }
     }
 
     private func card(_ playlist: PlaylistInfo) -> some View {

@@ -178,6 +178,8 @@ final class CommentsController {
             posted = found
         }
         guard videoId == self.videoId else { return }
+        // A page that loaded meanwhile can have it already.
+        comments.removeAll { $0.id == posted.id }
         comments.insert(posted, at: 0)
     }
 
@@ -187,7 +189,7 @@ final class CommentsController {
         let posted = try await api.postReply(text, videoId: videoId, threadId: threadId) ?? ownComment(text)
         guard videoId == self.videoId, let parent = comments.first(where: { $0.id == threadId }) else { return }
         var thread = replies[threadId] ?? Replies(nextToken: parent.repliesToken)
-        thread.comments.append(posted)
+        append([posted], to: &thread.comments)
         thread.isExpanded = true
         replies[threadId] = thread
     }

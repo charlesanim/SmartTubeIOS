@@ -17,7 +17,7 @@ extension PlayerView {
         .offset(videoZoom.offset)
         .clipped()
         .onChange(of: vm.currentVideoId) { videoZoom = VideoZoom() }
-        .onChange(of: [usesWatchPage, vm.isLandscape]) { videoZoom = VideoZoom() }
+        .onChange(of: [usesWatchPage, vm.isLandscape, transcriptSideWidth > 0]) { videoZoom = VideoZoom() }
     }
 
     /// A pinch while the controls are hidden, as reported by the gesture layer over the video.
