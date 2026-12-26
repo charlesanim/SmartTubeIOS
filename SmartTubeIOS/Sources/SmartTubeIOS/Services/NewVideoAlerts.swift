@@ -180,15 +180,31 @@ extension View {
     public func newVideoAlerts(
         api: InnerTubeAPI, auth: AuthService, settings: SettingsStore, onOpen: @escaping @MainActor (URL) -> Void
     ) -> some View {
-        // In a task, so the views that act on the URL are already listening.
-        task {
-            NewVideoAlerts.shared.onOpen = onOpen
-            // Force-quitting the app drops the pending request.
-            NewVideoAlerts.shared.scheduleNextCheck(settings: settings)
-        }
-        .onChange(of: settings.settings.newVideoAlertsEnabled) { _, _ in
-            Task { await NewVideoAlerts.shared.settingChanged(api: api, auth: auth, settings: settings) }
-        }
+        modifier(NewVideoAlertsModifier(api: api, auth: auth, settings: settings, onOpen: onOpen))
+    }
+}
+
+/// `onAppear` with a `Task` instead of `task`: a Release build of the app target sees through the
+/// `some View` above and fails to link against the symbol that `task` needs.
+private struct NewVideoAlertsModifier: ViewModifier {
+    let api: InnerTubeAPI
+    let auth: AuthService
+    let settings: SettingsStore
+    let onOpen: @MainActor (URL) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                // Afterwards, so the views that act on the URL are already listening.
+                Task {
+                    NewVideoAlerts.shared.onOpen = onOpen
+                    // Force-quitting the app drops the pending request.
+                    NewVideoAlerts.shared.scheduleNextCheck(settings: settings)
+                }
+            }
+            .onChange(of: settings.settings.newVideoAlertsEnabled) { _, _ in
+                Task { await NewVideoAlerts.shared.settingChanged(api: api, auth: auth, settings: settings) }
+            }
     }
 }
 
