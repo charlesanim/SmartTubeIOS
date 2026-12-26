@@ -37,6 +37,8 @@ final class ImageStore {
     private struct Loaded: @unchecked Sendable {
         var image: CGImage?
         var bytes = 0
+        /// When the picture was downloaded.
+        var created = Date()
         var isMissing = false
     }
 
@@ -47,8 +49,8 @@ final class ImageStore {
     private var loads: [URL: Task<Loaded, Never>] = [:]
     /// Pictures the server does not have, so they are not asked for again until a relaunch.
     private var missing: Set<URL> = []
-    /// When the pictures of live streams in memory were loaded, as those go out of date.
-    private var liveLoadedAt: [URL: Date] = [:]
+    /// When the pictures of live streams in memory were downloaded, as those go out of date.
+    private var liveCreated: [URL: Date] = [:]
     /// What is on disk, least recently used first.
     private var files: [File] = []
 
@@ -98,7 +100,7 @@ final class ImageStore {
         let isLive = url.lastPathComponent.contains("_live")
         let maxAge = isLive ? min(maxAge, Self.liveMaxAge) : maxAge
         if let image = imageInMemory(url) {
-            guard isLive, let loadedAt = liveLoadedAt[url], Date().timeIntervalSince(loadedAt) >= maxAge else {
+            guard isLive, let created = liveCreated[url], Date().timeIntervalSince(created) >= maxAge else {
                 return image
             }
         }
@@ -115,7 +117,7 @@ final class ImageStore {
         if loaded.isMissing { missing.insert(url) }
         guard let image = loaded.image else { return nil }
         remember(image, for: url)
-        if isLive { liveLoadedAt[url] = Date() }
+        if isLive { liveCreated[url] = loaded.created }
         markUsed(file, bytes: loaded.bytes)
         deleteLeastRecentlyUsed()
         return image
@@ -133,7 +135,7 @@ final class ImageStore {
         for file in files { try? FileManager.default.removeItem(at: file.url) }
         files = []
         missing = []
-        liveLoadedAt = [:]
+        liveCreated = [:]
         memory.removeAllObjects()
     }
 
@@ -168,7 +170,9 @@ final class ImageStore {
         _ url: URL, file: URL, maxPixels: Int, maxAge: TimeInterval, download: @Sendable (URL) async -> Download
     ) async -> Loaded {
         let created = (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate
-        let saved = read(file, maxPixels: maxPixels).map { Loaded(image: $0.image, bytes: $0.bytes) }
+        let saved = read(file, maxPixels: maxPixels).map {
+            Loaded(image: $0.image, bytes: $0.bytes, created: created ?? Date())
+        }
         if let saved, let created, Date().timeIntervalSince(created) < maxAge { return saved }
 
         switch await download(url) {

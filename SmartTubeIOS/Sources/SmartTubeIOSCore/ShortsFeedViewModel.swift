@@ -192,14 +192,21 @@ public final class ShortsFeedViewModel {
         guard subscriptionsInFlight.insert(channelId).inserted else { return }
         defer { subscriptionsInFlight.remove(channelId) }
 
-        while let wanted = subscriptionChanges[channelId], wanted != confirmed {
+        // Unknown after a failure: `confirmed` can be a guess from before the metadata
+        // arrived, so a newer choice is sent even when it equals `confirmed`.
+        var settled: Bool? = confirmed
+        while let wanted = subscriptionChanges[channelId], wanted != settled {
             do {
                 try await sendSubscription(wanted, channelId: channelId, metadata: current, signedIn: signedIn)
                 confirmed = wanted
+                settled = wanted
                 confirmedChange = wanted
             } catch {
                 feedLog.error("subscription change failed: \(String(describing: error), privacy: .public)")
-                guard subscriptionChanges[channelId] == wanted else { continue }
+                guard subscriptionChanges[channelId] == wanted else {
+                    settled = nil
+                    continue
+                }
                 updateSubscription(channelId: channelId, to: confirmed)
                 subscriptionChanges[channelId] = confirmedChange
                 return
@@ -419,7 +426,9 @@ public final class ShortsFeedViewModel {
         guard likesInFlight.insert(videoId).inserted else { return }
         defer { likesInFlight.remove(videoId) }
 
-        while let wanted = likeChanges[videoId], wanted != confirmed {
+        // Unknown after a failure, as in `toggleSubscription`.
+        var settled: LikeStatus? = confirmed
+        while let wanted = likeChanges[videoId], wanted != settled {
             do {
                 switch wanted {
                 case .like: try await provider.like(videoId: videoId)
@@ -427,10 +436,14 @@ public final class ShortsFeedViewModel {
                 case .none: try await provider.removeLike(videoId: videoId)
                 }
                 confirmed = wanted
+                settled = wanted
                 confirmedChange = wanted
             } catch {
                 feedLog.error("like change failed: \(String(describing: error), privacy: .public)")
-                guard likeChanges[videoId] == wanted else { continue }
+                guard likeChanges[videoId] == wanted else {
+                    settled = nil
+                    continue
+                }
                 applyLikeStatus(confirmed, to: videoId)
                 // Without an earlier change, metadata still to come has the real status.
                 likeChanges[videoId] = confirmedChange

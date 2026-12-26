@@ -352,9 +352,25 @@ struct ShortsFeedViewModelTests {
         }
     }
 
-    @Test("A second tap during a subscribe request is sent after it, if there is something to undo")
+    /// Before the metadata arrives the Short may already be liked, so the remove must be sent.
+    @Test("Removing a like during a like request that fails is still sent")
+    func removeDuringFailingLike() async {
+        let provider = FakeShortsProvider()
+        provider.likeShouldFail = true
+        let vm = ShortsFeedViewModel(source: .algorithm(seed: short("a")), provider: provider)
+        provider.duringLike = { await vm.toggleLike(videoId: "a") }
+
+        await vm.toggleLike(videoId: "a")
+
+        #expect(provider.likeCalls == ["like", "remove"])
+        #expect(vm.displayMetadata(for: short("a")).likeStatus == LikeStatus.none)
+    }
+
+    /// Before the metadata arrives the channel may already be subscribed, so a failure of the
+    /// first request doesn't make the unsubscribe unnecessary.
+    @Test("A second tap during a subscribe request is sent after it, also when it fails")
     func tapDuringSubscribe() async {
-        for (fails, calls) in [(false, ["subscribe UC1", "unsubscribe UC1"]), (true, ["subscribe UC1"])] {
+        for fails in [false, true] {
             let provider = FakeShortsProvider()
             provider.subscribeShouldFail = fails
             let seed = Video(id: "a", title: "", channelTitle: "@chan", channelId: "UC1", isShort: true)
@@ -363,7 +379,7 @@ struct ShortsFeedViewModelTests {
 
             await vm.toggleSubscription(videoId: "a", signedIn: true)
 
-            #expect(provider.subscriptionCalls == calls)
+            #expect(provider.subscriptionCalls == ["subscribe UC1", "unsubscribe UC1"])
             #expect(vm.displayMetadata(for: seed).isSubscribed == false)
         }
     }
