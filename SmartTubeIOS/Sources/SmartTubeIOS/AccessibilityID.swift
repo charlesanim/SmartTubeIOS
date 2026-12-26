@@ -23,6 +23,7 @@ enum AccessibilityID {
         static let dislikeRow = "player.moreMenu.dislikeRow"
         static let liveChatRow = "player.moreMenu.liveChatRow"
         static let playOnTVRow = "player.moreMenu.playOnTVRow"
+        static let transcriptRow = "player.moreMenu.transcriptRow"
     }
 
     /// The portrait page: controls on the video, details and related videos below it. Controls
@@ -60,6 +61,7 @@ enum AccessibilityID {
         static let commentsCard = "watchPage.commentsCard"
         static let chaptersCard = "watchPage.chaptersCard"
         static let liveChatCard = "watchPage.liveChatCard"
+        static let transcriptCard = "watchPage.transcriptCard"
         static let relatedCard = "watchPage.relatedCard"
     }
 
@@ -71,6 +73,15 @@ enum AccessibilityID {
     enum LiveChat {
         static let overlay = "liveChat.overlay"
         static let closeButton = "liveChat.closeButton"
+    }
+
+    enum Transcript {
+        static let panel = "transcript.panel"
+        static let closeButton = "transcript.closeButton"
+        static let languageMenu = "transcript.languageMenu"
+        static let searchField = "transcript.searchField"
+        static let followButton = "transcript.followButton"
+        static let line = "transcript.line"
     }
 
     enum TVRemote {

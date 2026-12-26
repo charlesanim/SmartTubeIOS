@@ -60,6 +60,10 @@ public struct PlayerView: View {
     @State var isLandscapeLocked = false
     /// The sheet behind the gear of the portrait page.
     @State var showPlaybackSettings = false
+    @State var showTranscript = false
+    @State var videoZoom = VideoZoom()
+    @State var controlsPinch: ControlsPinch?
+    @State var lastPinchTime = Date.distantPast
     var playerLayer: AVPlayerLayer { playerState.playerHostView.playerLayer }
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @Environment(\.verticalSizeClass) var verticalSizeClass

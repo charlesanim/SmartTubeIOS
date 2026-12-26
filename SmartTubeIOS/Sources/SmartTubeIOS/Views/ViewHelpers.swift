@@ -150,6 +150,7 @@ enum AppSymbol {
     static let replay = "arrow.counterclockwise"
     static let captions = "captions.bubble"
     static let captionsOn = "captions.bubble.fill"
+    static let transcript = "text.quote"
     static let enterFullScreen = "arrow.up.left.and.arrow.down.right"
     static let speed = "speedometer"
     static let quality = "film.stack"

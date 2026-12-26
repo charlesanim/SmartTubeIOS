@@ -163,6 +163,9 @@ extension PlaybackViewModel {
         isScrubbing = false
         chapters = []
         watchPage = nil
+        heatmap = nil
+        scrubPreview.reset()
+        transcript.reset()
         captionsManager.reset()
         audioManager.reset()
         endCards = []
@@ -1401,6 +1404,7 @@ extension PlaybackViewModel {
             }
             if authAccount == self.authAccount, let status = nextInfo?.likeStatus { likeDislike.setLikeStatus(status) }
             watchPage = nextInfo?.watchPage
+            heatmap = nextInfo?.heatmap
             if authAccount != self.authAccount { watchPage?.isSubscribed = nil }
             if let ch = nextInfo?.chapters, !ch.isEmpty {
                 chapters = ch

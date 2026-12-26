@@ -28,6 +28,8 @@ struct WatchPageControls: View {
             }
             transportRow
         }
+        // The preview takes their place.
+        .opacity(vm.isScrubbing ? 0 : 1)
         .foregroundStyle(.white)
         .buttonStyle(.plain)
     }
@@ -246,6 +248,12 @@ struct WatchPageProgressBar: View {
                 }
             }
             .frame(maxHeight: .infinity)
+            .overlay(alignment: .bottomLeading) {
+                if vm.isScrubbing {
+                    ScrubOverlay(vm: vm, width: width)
+                        .padding(.bottom, (Self.touchHeight + Self.trackHeight) / 2)
+                }
+            }
             .contentShape(Rectangle())
             .highPriorityGesture(scrubGesture(width: width))
         }

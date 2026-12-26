@@ -51,11 +51,13 @@ extension PlayerView {
                     .zIndex(1)
                 if usesWatchPage { watchPage }
             }
+            transcriptPanel(pageSize: size)
             overlayStack
         }
+        .animation(.easeOut(duration: 0.2), value: showTranscript)
     }
 
-    private var videoAspect: CGFloat? {
+    var videoAspect: CGFloat? {
         guard let format = vm.selectedFormat ?? vm.availableFormats.first, format.width > 0, format.height > 0
         else { return nil }
         return CGFloat(format.width) / CGFloat(format.height)
@@ -96,6 +98,8 @@ extension PlayerView {
         } else if x > 2.0 / 3.0 {
             vm.seekRelative(seconds: Double(store.settings.seekForwardSeconds))
             seekToastMessage = "\(store.settings.seekForwardSeconds)s →"
+        } else if videoZoom.isZoomed {
+            withAnimation(.easeOut(duration: 0.2)) { videoZoom = VideoZoom() }
         } else {
             let newMode: AppSettings.VideoGravityMode = store.settings.videoGravityMode == .fit ? .fill : .fit
             store.settings.videoGravityMode = newMode
@@ -169,7 +173,7 @@ extension PlayerView {
 
     @ViewBuilder private var watchPageCards: some View {
         let hasComments = vm.watchPage?.commentCountText != nil || !vm.comments.comments.isEmpty
-        let cardCount = [hasComments, !vm.chapters.isEmpty, shownVideo.isLive].filter { $0 }.count
+        let cardCount = [hasComments, !vm.chapters.isEmpty, shownVideo.isLive, hasTranscript].filter { $0 }.count
         if cardCount > 0 {
             ScrollView(.horizontal) {
                 HStack(spacing: 10) {
@@ -181,6 +185,7 @@ extension PlayerView {
                                 action: openComments)
                         }
                         if !vm.chapters.isEmpty { ChaptersCard(vm: vm) }
+                        if hasTranscript { TranscriptCard { showTranscript = true } }
                     }
                     // A single card spans the page; more of them let the next one peek in.
                     .containerRelativeFrame(.horizontal) { width, _ in cardCount == 1 ? width : width * 0.86 }

@@ -209,6 +209,9 @@ extension PlayerView {
             moreMenuQueueShuffleRow
             moreMenuDownloadRow
             moreMenuCaptionsRow
+            #if os(iOS)
+            moreMenuTranscriptRow
+            #endif
             moreMenuAudioTrackRow
             moreMenuDescriptionRow
             moreMenuCommentsRow

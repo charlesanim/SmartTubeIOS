@@ -74,6 +74,27 @@ struct LiveChatCard: View {
     }
 }
 
+// MARK: - TranscriptCard
+
+struct TranscriptCard: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            WatchPageCard(title: "Transcript") {
+                Label {
+                    Text("Read or search what is said", bundle: .module)
+                } icon: {
+                    Image(systemName: AppSymbol.transcript)
+                }
+                .font(.footnote)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(AccessibilityID.WatchPage.transcriptCard)
+    }
+}
+
 // MARK: - ChaptersCard
 
 struct ChaptersCard: View {
