@@ -27,6 +27,8 @@ public struct NextInfo: Sendable, Codable {
     public let chapters: [Chapter]
     /// Nil in entries cached before the watch page existed.
     public var watchPage: WatchPageInfo?
+    /// Nil when the video has too few views for one, and in older cached entries.
+    public var heatmap: Heatmap?
 }
 
 // MARK: - WatchPageInfo
@@ -131,6 +133,8 @@ public struct PlayerInfo: Sendable {
     public let endCards: [EndCard]
     /// Whether the stream is live at the moment. `video.isLive` also covers recordings of past streams.
     public var isLiveNow = false
+    /// The pictures for the progress bar; nil when the client was given none.
+    public var storyboard: Storyboard?
 
     /// The best stream URL to hand to AVPlayer.
     /// Prefers HLS (works natively in AVPlayer on iOS, handles adaptive quality).
@@ -238,7 +242,8 @@ public struct PlayerInfo: Sendable {
             captionTracks: captionTracks,
             trackingURLs: trackingURLs,
             endCards: endCards,
-            isLiveNow: isLiveNow
+            isLiveNow: isLiveNow,
+            storyboard: storyboard
         )
     }
 
@@ -263,7 +268,8 @@ public struct PlayerInfo: Sendable {
             captionTracks: captionTracks,
             trackingURLs: trackingURLs,
             endCards: endCards,
-            isLiveNow: isLiveNow
+            isLiveNow: isLiveNow,
+            storyboard: storyboard
         )
     }
 }

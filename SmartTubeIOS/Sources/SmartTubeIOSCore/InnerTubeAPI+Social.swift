@@ -192,7 +192,9 @@ extension InnerTubeAPI {
             page.isSubscribed = parseIsSubscribed(from: tvData, channelId: page.channelId)
             tubeLog.notice(
                 "fetchNextInfo (auth) → subscribed=\(String(describing: page.isSubscribed), privacy: .public)")
-            return NextInfo(relatedVideos: videos, likeStatus: status, chapters: chapters, watchPage: page)
+            return NextInfo(
+                relatedVideos: videos, likeStatus: status, chapters: chapters, watchPage: page,
+                heatmap: Heatmap(nextResponse: webData))
         } else {
             let data = try await post(endpoint: "next", body: tvBody)
             let videos = parseRelatedVideos(from: data)
@@ -201,7 +203,8 @@ extension InnerTubeAPI {
                 "fetchNextInfo (anon) → related=\(videos.count, privacy: .public) chapters=\(chapters.count, privacy: .public)"
             )
             return NextInfo(
-                relatedVideos: videos, likeStatus: .none, chapters: chapters, watchPage: parseWatchPageInfo(from: data))
+                relatedVideos: videos, likeStatus: .none, chapters: chapters, watchPage: parseWatchPageInfo(from: data),
+                heatmap: Heatmap(nextResponse: data))
         }
     }
 

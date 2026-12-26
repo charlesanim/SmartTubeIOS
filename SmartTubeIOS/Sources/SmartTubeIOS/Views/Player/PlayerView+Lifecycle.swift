@@ -110,6 +110,25 @@ extension PlayerView {
         #endif
     }
 
+    #if os(iOS)
+    private func stageInsets(_ geo: GeometryProxy) -> EdgeInsets {
+        usesWatchPage ? EdgeInsets() : geo.safeAreaInsets
+    }
+
+    /// The size of the video area. In portrait `geo` measures the whole page.
+    private func stageSize(_ geo: GeometryProxy) -> CGSize {
+        if usesWatchPage {
+            return CGSize(
+                width: geo.size.width,
+                height: WatchPageLayout.videoHeight(pageSize: geo.size, videoAspect: videoAspect))
+        }
+        let insets = geo.safeAreaInsets
+        return CGSize(
+            width: geo.size.width + insets.leading + insets.trailing,
+            height: geo.size.height + insets.top + insets.bottom)
+    }
+    #endif
+
     /// How far captions stay above the lower edge, clear of the controls while those are shown.
     private var captionBottomPadding: CGFloat {
         #if os(iOS)
@@ -127,14 +146,9 @@ extension PlayerView {
             Color.black.ignoresSafeArea(edges: stageOverflowEdges)
 
             #if os(iOS)
-            // FullScreenPlayerLayerView: wraps PersistentPlayerHostView so the AVPlayerLayer
-            // survives PlayerView dismiss/re-present cycles (mini-player feature).
-            FullScreenPlayerLayerView(
-                hostView: playerState.playerHostView,
-                videoGravity: store.settings.videoGravityMode.avGravity
-            )
-            .ignoresSafeArea(edges: stageOverflowEdges)
-            .accessibilityHidden(true)
+            zoomableVideo
+                .ignoresSafeArea(edges: stageOverflowEdges)
+                .accessibilityHidden(true)
             // Audio-only mode: overlay the thumbnail over the (hidden) player layer.
             // The AVPlayerLayer stays in the hierarchy so PiP attachment is undisturbed.
             if vm.isAudioOnlyMode {
@@ -207,6 +221,9 @@ extension PlayerView {
                 onLongPressStart: { vm.beginHoldSpeed() },
                 onLongPressEnd: { vm.endHoldSpeed() },
                 onSwipeDown: { store.settings.miniPlayerEnabled ? playerState.minimize() : playerState.stop() },
+                onPinch: handlePinch,
+                onPinchEnd: endPinch,
+                onPanZoomed: videoZoom.isZoomed ? panZoomedVideo : nil,
                 // Disabled during scrubbing so the Slider can claim touches uncontested.
                 // Also disabled when controls are visible so SwiftUI buttons (Menu, etc.)
                 // receive touches directly without UIKit gesture interference.
@@ -269,7 +286,7 @@ extension PlayerView {
                         .onEnded { value in
                             let dx = value.translation.width
                             let dy = value.translation.height
-                            guard !isTransitioning, !vm.isScrubbing else { return }
+                            guard !isTransitioning, !vm.isScrubbing, !ignoresSwipes else { return }
                             // Swipe-down → minimize to mini-player (or stop if disabled)
                             if dy > 50, abs(dy) > abs(dx) {
                                 store.settings.miniPlayerEnabled ? playerState.minimize() : playerState.stop()
@@ -287,6 +304,8 @@ extension PlayerView {
                             }
                         }
                 )
+                .simultaneousGesture(
+                    controlsPinchGesture(areaSize: stageSize(geo), safeAreaInsets: stageInsets(geo)))
                     #endif
             }
 
