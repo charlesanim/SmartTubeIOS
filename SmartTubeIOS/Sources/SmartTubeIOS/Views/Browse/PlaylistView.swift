@@ -9,6 +9,8 @@ import SwiftUI
 public struct PlaylistView: View {
     public let playlistId: String
     public let playlistTitle: String
+    /// Whether it was opened from the user's own playlists, which can be renamed and deleted.
+    public let isInLibrary: Bool
 
     @Environment(AuthService.self) private var auth
     @Environment(SettingsStore.self) private var store
@@ -18,13 +20,16 @@ public struct PlaylistView: View {
     @State private var vm: PlaylistViewModel
     @State private var selectedVideo: Video?
     @State private var channelDestination: ChannelDestination?
+    @State private var playlistEdit: PlaylistEdit?
+    @State private var newTitle: String?
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
 
-    public init(playlistId: String, playlistTitle: String, api: InnerTubeAPI) {
+    public init(playlistId: String, playlistTitle: String, api: InnerTubeAPI, isInLibrary: Bool = false) {
         self.playlistId = playlistId
         self.playlistTitle = playlistTitle
+        self.isInLibrary = isInLibrary
         _vm = State(initialValue: PlaylistViewModel(api: api))
     }
 
@@ -39,8 +44,25 @@ public struct PlaylistView: View {
                 content
             }
         }
-        .navigationTitle(playlistTitle)
+        .navigationTitle(title)
+        .playlistEditor($playlistEdit) { change in
+            switch change {
+            case .renamed(_, let title): newTitle = title
+            case .deleted: dismiss()
+            case .created: break
+            }
+        }
         .toolbar {
+            if isInLibrary, auth.isSignedIn, PlaylistInfo.canEdit(id: playlistId) {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        PlaylistEditButtons(playlistId: playlistId, title: title, edit: $playlistEdit)
+                    } label: {
+                        Label(String(localized: "Edit Playlist", bundle: .module), systemImage: AppSymbol.moreCircle)
+                    }
+                    .accessibilityIdentifier(AccessibilityID.Playlist.editMenu)
+                }
+            }
             if playlistId == CurrentQueueStore.playlistID {
                 #if os(iOS) || os(tvOS)
                 ToolbarItem(placement: .topBarTrailing) {
@@ -98,6 +120,8 @@ public struct PlaylistView: View {
             Text(err.localizedDescription)
         }
     }
+
+    private var title: String { newTitle ?? playlistTitle }
 
     private func loadWithNewToken() {
         // After signing out, public playlists still load.

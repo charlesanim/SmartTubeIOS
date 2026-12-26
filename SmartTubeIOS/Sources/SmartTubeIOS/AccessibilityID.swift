@@ -56,6 +56,24 @@ enum AccessibilityID {
         static let relatedCard = "watchPage.relatedCard"
     }
 
+    enum Channel {
+        static let searchField = "channel.searchField"
+        static let clearSearchButton = "channel.clearSearchButton"
+        static let emptyTab = "channel.emptyTab"
+
+        static func playlistCard(_ id: String) -> String { "channel.playlist.\(id)" }
+
+        static func post(_ id: String) -> String { "channel.post.\(id)" }
+    }
+
+    enum Playlist {
+        static let newButton = "playlist.newButton"
+        static let nameField = "playlist.nameField"
+        static let editMenu = "playlist.editMenu"
+        static let renameButton = "playlist.renameButton"
+        static let deleteButton = "playlist.deleteButton"
+    }
+
     enum TOSPlayer {
         static let liveChatRow = "tosPlayer.moreMenu.liveChatRow"
         static let playOnTVRow = "tosPlayer.moreMenu.playOnTVRow"

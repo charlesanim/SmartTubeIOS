@@ -42,6 +42,7 @@ public struct VideoCardView: View {
     @State private var localProgress: Double?
     @State private var watchLaterAlert: DownloadAlertItem?
     @State private var playlistPickerMode: PlaylistPickerSheet.Mode?
+    @State private var playlistEdit: PlaylistEdit?
     /// Index into `video.thumbnailFallbackURLs`. -1 = use primary `thumbnailURL`.
     @State private var thumbnailFallbackIndex: Int = -1
     #if !os(tvOS)
@@ -72,11 +73,40 @@ public struct VideoCardView: View {
         self.onSelect = onSelect
     }
 
+    @ViewBuilder private var cardContent: some View {
+        // In the user's Playlists section a card stands for a playlist, which has none of the
+        // actions of a video.
+        if video.playlistId == video.id {
+            playlistCardContent
+        } else {
+            videoCardContent
+        }
+    }
+
+    @ViewBuilder private var playlistCardContent: some View {
+        let layout = Group {
+            if compact {
+                compactLayout
+            } else {
+                gridLayout
+            }
+        }
+        if authService.isSignedIn, PlaylistInfo.canEdit(id: video.id) {
+            layout
+                .contextMenu {
+                    PlaylistEditButtons(playlistId: video.id, title: video.title, edit: $playlistEdit)
+                }
+                .playlistEditor($playlistEdit)
+        } else {
+            layout
+        }
+    }
+
     // MARK: - Shared card content (tasks + context menu)
     // Extracted so the tvOS body can wrap it in a Button (which handles the
     // Select button press natively) while iOS continues using the bare view.
 
-    private var cardContent: some View {
+    private var videoCardContent: some View {
         Group {
             if compact {
                 compactLayout

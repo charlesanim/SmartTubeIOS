@@ -127,6 +127,40 @@ public final class BrowseViewModel {
                     self.loadContent(refresh: true, source: "channelSwitch")
                 }
             })
+        hideObserverTasks.append(
+            Task { [weak self] in
+                for await note in NotificationCenter.default.notifications(named: .userPlaylistsDidChange) {
+                    guard let self, let change = PlaylistChange(note) else { continue }
+                    self.applyPlaylistChange(change)
+                }
+            })
+    }
+
+    /// Updates the Playlists section after the user created, renamed or deleted one.
+    func applyPlaylistChange(_ change: PlaylistChange) {
+        guard currentSection.type == .playlists, !videoGroups.isEmpty else { return }
+        switch change {
+        case .created(let playlist):
+            guard !videoGroups[0].videos.contains(where: { $0.id == playlist.id }) else { return }
+            // Below Watch Later, which leads the list.
+            let index = videoGroups[0].videos.first?.id == "WL" ? 1 : 0
+            videoGroups[0].videos.insert(Self.placeholder(for: playlist), at: index)
+        case .renamed(let id, let title):
+            for group in videoGroups.indices {
+                for index in videoGroups[group].videos.indices where videoGroups[group].videos[index].id == id {
+                    videoGroups[group].videos[index].title = title
+                }
+            }
+        case .deleted(let id): removeVideo(id: id)
+        }
+    }
+
+    /// The card that stands for a playlist in the Playlists section.
+    private static func placeholder(for playlist: PlaylistInfo) -> Video {
+        Video(
+            id: playlist.id, title: playlist.title,
+            channelTitle: playlist.videoCount.map { "\($0) videos" } ?? "",
+            thumbnailURL: playlist.thumbnailURL, playlistId: playlist.id)
     }
 
     public func removeVideo(id: String) {
@@ -492,11 +526,7 @@ public final class BrowseViewModel {
             if !Task.isCancelled {
                 isAuthRequired = playlists.isEmpty
                 // Convert PlaylistInfo list into a VideoGroup of placeholder videos
-                let videos = playlists.map { pl -> Video in
-                    Video(
-                        id: pl.id, title: pl.title, channelTitle: pl.videoCount.map { "\($0) videos" } ?? "",
-                        thumbnailURL: pl.thumbnailURL, playlistId: pl.id)
-                }
+                let videos = playlists.map(Self.placeholder(for:))
                 videoGroups = videos.isEmpty ? [] : [VideoGroup(title: "Playlists", videos: videos)]
             }
 

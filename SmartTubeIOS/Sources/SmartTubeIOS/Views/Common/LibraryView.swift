@@ -69,7 +69,7 @@ public struct LibraryView: View {
         }
         #endif
         .navigationDestination(item: $selectedPlaylist) { stub in
-            PlaylistView(playlistId: stub.id, playlistTitle: stub.title, api: api)
+            PlaylistView(playlistId: stub.id, playlistTitle: stub.title, api: api, isInLibrary: true)
         }
         .navigationDestination(item: $channelDestination) { dest in
             ChannelView(channelId: dest.channelId)
@@ -155,6 +155,9 @@ public struct LibraryView: View {
 
                         if browseVM.isLoading && videos.isEmpty {
                             ProgressView().frame(maxWidth: .infinity).padding()
+                        }
+                        if selectedSection == .playlists, auth.isSignedIn {
+                            NewPlaylistRow()
                         }
                         if selectedSection == .playlists, queueVideosCount > 0 {
                             currentQueueRow
