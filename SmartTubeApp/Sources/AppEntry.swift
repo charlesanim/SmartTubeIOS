@@ -359,6 +359,7 @@ struct AppEntry: App {
         }
         #if os(iOS)
         .backgroundTask(.appRefresh(NewVideoAlerts.refreshTaskID)) {
+            // swiftlint:disable:next closure_parameter_position
             [api = api, authService = authService, settingsStore = settingsStore] in
             await NewVideoAlerts.shared.check(api: api, auth: authService, settings: settingsStore)
         }

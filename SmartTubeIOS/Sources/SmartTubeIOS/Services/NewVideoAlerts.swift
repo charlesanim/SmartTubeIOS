@@ -19,11 +19,11 @@ public final class NewVideoAlerts {
     public static let shared = NewVideoAlerts()
 
     /// Listed in Info.plist under BGTaskSchedulerPermittedIdentifiers.
-    public nonisolated static let refreshTaskID =
+    nonisolated public static let refreshTaskID =
         (Bundle.main.bundleIdentifier ?? "com.void.smarttube.app") + ".newVideoCheck"
 
     private static let checkInterval: TimeInterval = 15 * 60
-    private nonisolated static let urlKey = "url"
+    nonisolated private static let urlKey = "url"
 
     /// Opens the URL of a tapped notification. A tap that launched the app waits for it.
     public var onOpen: (@MainActor (URL) -> Void)? {
@@ -143,7 +143,7 @@ public final class NewVideoAlerts {
     }
 
     /// Best effort: an alert whose image is missing or slow goes out without it.
-    private nonisolated static func downloadThumbnails(for alerts: [NewVideoAlertContent]) async -> [String: URL] {
+    nonisolated private static func downloadThumbnails(for alerts: [NewVideoAlertContent]) async -> [String: URL] {
         await withTaskGroup(of: (String, URL)?.self) { group in
             for alert in alerts {
                 guard let url = alert.thumbnailURL else { continue }
@@ -168,7 +168,7 @@ public final class NewVideoAlerts {
         if let onOpen { onOpen(url) } else { pendingURL = url }
     }
 
-    fileprivate nonisolated static func url(of notification: UNNotification) -> URL? {
+    nonisolated fileprivate static func url(of notification: UNNotification) -> URL? {
         (notification.request.content.userInfo[urlKey] as? String).flatMap(URL.init(string:))
     }
 }
