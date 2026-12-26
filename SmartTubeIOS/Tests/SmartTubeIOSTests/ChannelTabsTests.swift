@@ -124,7 +124,7 @@ struct ChannelTabResponseTests {
     }
 
     @Test("A tab without more pages has no continuation, although the header has one")
-    func lastPageHasNoContinuation() async throws {
+    func lastPageHasNoContinuation() throws {
         let json = channelResponse([
             tab(liveParams, selected: true, content: ["richGridRenderer": ["contents": [[String: Any]]()]])
         ])
@@ -329,26 +329,25 @@ private actor FakeChannelTabs: ChannelTabsFetching {
     func setLive(_ page: ChannelPage<Video>, for token: String?) { livePages[token] = page }
     func setFailing(_ value: Bool) { failing = value }
 
-    func fetchChannelLive(channelId: String, continuationToken: String?) async throws -> ChannelPage<Video> {
+    func fetchChannelLive(channelId: String, continuationToken: String?) throws -> ChannelPage<Video> {
         calls.append("live \(channelId) \(continuationToken ?? "first")")
         if failing { throw Failure() }
         return livePages[continuationToken] ?? ChannelPage()
     }
 
-    func fetchChannelPlaylists(channelId: String, continuationToken: String?) async throws -> ChannelPage<PlaylistInfo>
-    {
+    func fetchChannelPlaylists(channelId: String, continuationToken: String?) throws -> ChannelPage<PlaylistInfo> {
         calls.append("playlists \(channelId)")
         return ChannelPage(items: [PlaylistInfo(id: "PL1", title: "One")])
     }
 
-    func fetchChannelPosts(channelId: String, continuationToken: String?) async throws -> ChannelPage<ChannelPost> {
+    func fetchChannelPosts(channelId: String, continuationToken: String?) throws -> ChannelPage<ChannelPost> {
         calls.append("posts \(channelId)")
         return ChannelPage()
     }
 
     func searchChannel(
         channelId: String, query: String, continuationToken: String?
-    ) async throws -> ChannelPage<Video> {
+    ) throws -> ChannelPage<Video> {
         calls.append("search \(channelId) \(query)")
         return ChannelPage(items: [Video(id: "hit-\(query)", title: query, channelTitle: "")])
     }

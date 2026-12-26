@@ -83,25 +83,6 @@ public struct VideoCardView: View {
         }
     }
 
-    @ViewBuilder private var playlistCardContent: some View {
-        let layout = Group {
-            if compact {
-                compactLayout
-            } else {
-                gridLayout
-            }
-        }
-        if authService.isSignedIn, PlaylistInfo.canEdit(id: video.id) {
-            layout
-                .contextMenu {
-                    PlaylistEditButtons(playlistId: video.id, title: video.title, edit: $playlistEdit)
-                }
-                .playlistEditor($playlistEdit)
-        } else {
-            layout
-        }
-    }
-
     // MARK: - Shared card content (tasks + context menu)
     // Extracted so the tvOS body can wrap it in a Button (which handles the
     // Select button press natively) while iOS continues using the bare view.
@@ -748,6 +729,29 @@ public struct VideoCardView: View {
             .clipShape(Circle())
             .padding(4)
             .accessibilityLabel(Text("Saved to Watch Later", bundle: .module))
+    }
+}
+
+// MARK: - Playlist card
+
+extension VideoCardView {
+    @ViewBuilder fileprivate var playlistCardContent: some View {
+        let layout = Group {
+            if compact {
+                compactLayout
+            } else {
+                gridLayout
+            }
+        }
+        if authService.isSignedIn, PlaylistInfo.canEdit(id: video.id) {
+            layout
+                .contextMenu {
+                    PlaylistEditButtons(playlistId: video.id, title: video.title, edit: $playlistEdit)
+                }
+                .playlistEditor($playlistEdit)
+        } else {
+            layout
+        }
     }
 }
 
