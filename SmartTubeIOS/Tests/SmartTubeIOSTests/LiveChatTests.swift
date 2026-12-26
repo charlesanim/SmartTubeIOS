@@ -63,7 +63,7 @@ struct LiveChatParserTests {
         #expect(page.pollDelay == .seconds(10))
     }
 
-    @Test("A sent message counts only when YouTube returns it")
+    @Test("A sent message counts unless YouTube says it failed")
     func sent() throws {
         let item = #"{"liveChatTextMessageRenderer":{"id":"9","message":{"runs":[{"text":"hi"}]}}}"#
         let events = try LiveChatParser.sent(from: json(#"{"actions":[{"addChatItemAction":{"item":\#(item)}}]}"#))
@@ -74,7 +74,7 @@ struct LiveChatParserTests {
                     #"{"errorMessage":{"liveChatTextActionsErrorMessageRenderer":{"errorText":{"runs":[{"text":"Slow mode"}]}}}}"#
                 ))
         }
-        #expect(throws: PublicPostError.unconfirmed) { try LiveChatParser.sent(from: json("{}")) }
+        #expect(try LiveChatParser.sent(from: json("{}")).isEmpty)
     }
 
     @Test("A response without a continuation ends the session")

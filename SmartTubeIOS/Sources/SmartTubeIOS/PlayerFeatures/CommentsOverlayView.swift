@@ -171,7 +171,7 @@ struct CommentsOverlayView: View {
         VStack(alignment: .leading, spacing: 6) {
             CommentRowView(comment: comment)
             #if !os(tvOS)
-            if canPost {
+            if canPost, controller.canReply(to: comment) {
                 linkButton("Reply") { startDraft(repliesTo: comment) }
                     .foregroundStyle(.secondary)
                     .padding(.leading, CommentRowView.textInset)

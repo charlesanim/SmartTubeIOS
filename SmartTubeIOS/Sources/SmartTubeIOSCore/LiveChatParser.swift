@@ -26,13 +26,10 @@ enum LiveChatParser {
         )
     }
 
-    /// Reads the answer to a sent message. Throws unless it contains the message.
+    /// Reads the answer to a sent message, which may contain the message. Throws if YouTube refused it.
     static func sent(from response: JSON) throws -> [LiveChatEvent] {
-        let events = (response["actions"] as? [JSON] ?? []).compactMap(event(from:))
-        guard events.contains(where: { if case .message = $0 { true } else { false } }) else {
-            throw PublicPostError.unsuccessful(response)
-        }
-        return events
+        try PublicPostError.check(response)
+        return (response["actions"] as? [JSON] ?? []).compactMap(event(from:))
     }
 
     /// Continuations arrive under a key that names their kind (timed, invalidation, reload);

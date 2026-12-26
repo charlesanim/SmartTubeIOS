@@ -13,13 +13,17 @@ public enum PublicPostError: Error, Equatable, Sendable {
     /// YouTube refused it, with its reason or the HTTP status if there was one.
     case refused(reason: String?, status: Int?)
     /// It may or may not be public now, so sending it again could post it twice.
-    case unconfirmed
+    /// `detail` says what went wrong, for a bug report.
+    case unconfirmed(detail: String)
 
-    /// For an answer that doesn't say the post was created.
-    static func unsuccessful(_ response: [String: Any]) -> PublicPostError {
-        if let reason = errorText(in: response) { return .refused(reason: reason, status: nil) }
-        postLog.error("post not confirmed, keys: \(response.keys.sorted(), privacy: .public)")
-        return .unconfirmed
+    /// Throws if an answer with a success status carries an error message. Without one the post is
+    /// public: the TV client refuses with an HTTP error, and doesn't always send the post back.
+    static func check(_ response: [String: Any]) throws {
+        if let reason = errorText(in: response) { throw PublicPostError.refused(reason: reason, status: nil) }
+        if let error = response["error"] as? [String: Any] {
+            throw PublicPostError.refused(reason: error["message"] as? String, status: error["code"] as? Int)
+        }
+        postLog.notice("posted, answer has keys: \(response.keys.sorted(), privacy: .public)")
     }
 
     public init(_ error: any Error) {
@@ -33,8 +37,12 @@ public enum PublicPostError: Error, Equatable, Sendable {
             .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed,
         ].contains(error.code):
             self = .offline
+        case APIError.httpError(let status):
+            self = .unconfirmed(detail: "HTTP \(status)")
+        case let error as URLError:
+            self = .unconfirmed(detail: "network \(error.code.rawValue)")
         default:
-            self = .unconfirmed
+            self = .unconfirmed(detail: "unreadable answer")
         }
     }
 

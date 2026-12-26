@@ -113,9 +113,9 @@ extension PublicPostError {
             String(localized: "Not posted: YouTube refused it (error \(status)).", bundle: .module)
         case .refused(nil, nil):
             String(localized: "Not posted: YouTube refused it.", bundle: .module)
-        case .unconfirmed:
+        case .unconfirmed(let detail):
             String(
-                localized: "YouTube didn't confirm this. Check whether it was posted before you try again.",
+                localized: "YouTube didn't confirm this (\(detail)). Check whether it was posted before you try again.",
                 bundle: .module)
         }
     }

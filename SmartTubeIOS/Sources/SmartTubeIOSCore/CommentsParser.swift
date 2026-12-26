@@ -49,14 +49,15 @@ enum CommentsParser {
 
     // MARK: - Posting
 
-    /// Returns the new comment if the answer contains it. Throws unless YouTube says it was created.
+    /// Returns the new comment if the answer contains it. Throws if YouTube refused it.
     static func posted(from response: JSON) throws -> Comment? {
+        try PublicPostError.check(response)
         for action in response["actions"] as? [JSON] ?? [] {
             guard let created = dict(action, "createCommentAction") ?? dict(action, "createCommentReplyAction")
             else { continue }
             return dict(created, "contents").flatMap { comment(from: $0, entities: entities(in: response)) }
         }
-        throw PublicPostError.unsuccessful(response)
+        return nil
     }
 
     // MARK: - Comments
