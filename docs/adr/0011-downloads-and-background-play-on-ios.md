@@ -12,20 +12,22 @@ background playback off. This fork is installed directly, and its maintainer wan
 
 ## Decision
 
-- `VideoDownloadService` fetches the visionOS client's H.264 and AAC streams in ranges, puts them
-  into one MP4 without re-encoding, and keeps it in the app. The Android client's 360p file is the
+- `VideoDownloadService` hands all ranges of the visionOS client's H.264 and AAC streams to a
+  background `URLSession` at once. iOS wakes the app when they have arrived; it puts them into one
+  MP4 without re-encoding and keeps it. The Android client's 360p file is the
   fallback. The share sheet saves a download to Photos.
 - `backgroundPlaybackEnabled` is on by default on iOS. `AppSettings.migrate()` turns it on once
   for existing installs, which had saved the old default.
 
 ## Consequences
 - Good: offline videos up to 1080p, and videos that go on with the phone locked.
-- Bad: iOS suspends downloads soon after the app leaves the screen, unless a video plays. They go
-  on when it returns. Quitting the app drops the queue.
+- Bad: swiping the app away in the app switcher stops downloads until it is opened again. iOS
+  leaves no way around that.
 - Bad: an App Store build would have to take the downloader out again.
 
 ## Alternatives considered
-- **A background `URLSession`**: goes on while the app is suspended, but YouTube slows down whole
-  files, and iOS delays each of the many small ranges.
+- **One request per file**: simpler, but YouTube slows down requests for a whole stream.
+- **One range after the other**: the app must run in between, and iOS delays requests that are
+  added in the background.
 - **HLS downloads (`AVAssetDownloadTask`)**: work in the background, but the result can't be
   shared or saved to Photos.

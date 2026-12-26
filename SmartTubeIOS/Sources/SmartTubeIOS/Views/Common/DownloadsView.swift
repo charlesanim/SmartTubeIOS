@@ -126,7 +126,6 @@ private struct ActiveDownloadRow: View {
 
     private var status: String {
         switch item.phase {
-        case .waiting: String(localized: "Waiting…", bundle: .module)
         case .preparing: String(localized: "Preparing…", bundle: .module)
         case .downloading(let done): done.formatted(.percent.precision(.fractionLength(0)))
         case .saving: String(localized: "Saving…", bundle: .module)

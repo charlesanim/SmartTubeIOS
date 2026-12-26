@@ -7,6 +7,15 @@ public struct DownloadSource: Sendable, Equatable {
     public let videoURL: URL
     /// Nil when `videoURL` has the sound too.
     public let audioURL: URL?
+
+    public var parts: [DownloadJob.Part] {
+        [videoURL, audioURL].compactMap { $0 }.map { url in
+            // The length of the content, in the address of nearly every stream.
+            let length = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+                .first { $0.name == "clen" }?.value
+            return DownloadJob.Part(url: url, size: length.flatMap { Int64($0) })
+        }
+    }
 }
 
 extension PlayerInfo {

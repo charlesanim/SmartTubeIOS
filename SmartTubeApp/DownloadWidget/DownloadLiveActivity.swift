@@ -3,8 +3,8 @@ import SwiftUI
 import WidgetKit
 import SmartTubeIOSCore
 
-// Shows a download outside the app. Compiled out: the app shows its downloads itself, and iOS suspends
-// them with the app. Define ENABLE_DOWNLOADS to build it.
+// Shows a download outside the app. Compiled out: the app shows its downloads itself, and it is
+// suspended while iOS downloads, so it could not update this. Define ENABLE_DOWNLOADS to build it.
 #if ENABLE_DOWNLOADS
 // MARK: - DownloadLiveActivity
 //

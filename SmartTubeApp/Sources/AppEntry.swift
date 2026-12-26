@@ -344,6 +344,10 @@ struct AppEntry: App {
             [api = api, authService = authService, settingsStore = settingsStore] in
             await NewVideoAlerts.shared.check(api: api, auth: authService, settings: settingsStore)
         }
+        .backgroundTask(.urlSession(VideoDownloadService.sessionIdentifier)) {
+            [playerStateStore = playerStateStore] in
+            await playerStateStore.downloads.finishInBackground()
+        }
         #endif
         #endif
     }
