@@ -59,6 +59,26 @@ struct DownloadJobTests {
         #expect(store.load().isEmpty)
     }
 
+    @Test("A file that arrives only becomes a piece once it is accepted")
+    func hold() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let job = try makeJob(sizes: [3])
+        try store.save(job)
+        try write("new", to: job.pieces[0], of: job)
+        let late = folder.appendingPathComponent("late")
+        try Data("old".utf8).write(to: late)
+        let id = DownloadPieceID(job.pieces[0], of: job)
+
+        let held = try store.hold(late, of: job.id)
+        #expect(try Data(contentsOf: store.fileURL(for: id)) == Data("new".utf8))
+        try store.accept(held, as: id)
+        #expect(try Data(contentsOf: store.fileURL(for: id)) == Data("old".utf8))
+
+        store.remove(job.id)
+        try Data().write(to: late)
+        #expect(throws: (any Error).self) { try store.hold(late, of: job.id) }
+    }
+
     @Test("Asks again for pieces that are missing or cut short, then joins them")
     func join() throws {
         defer { try? FileManager.default.removeItem(at: folder) }

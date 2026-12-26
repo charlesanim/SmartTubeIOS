@@ -56,7 +56,7 @@ struct DownloadStoreFilesTests {
         try store.prepareDirectory()
         try Data("video".utf8).write(to: store.destinationURL(for: id))
         try Data("picture".utf8).write(to: store.thumbnailFileURL(for: id))
-        store.add(
+        try store.add(
             DownloadedVideo(
                 videoId: id, title: "Title", channelTitle: "Channel", thumbnailURL: nil, duration: 60,
                 fileURL: store.destinationURL(for: id), downloadedAt: Date(timeIntervalSince1970: 0)))
@@ -85,6 +85,19 @@ struct DownloadStoreFilesTests {
         try FileManager.default.removeItem(at: store.destinationURL(for: "gone"))
 
         #expect(DownloadStore(directory: folder).entries.isEmpty)
+    }
+
+    @Test("A download that can't be saved is reported and not listed")
+    func failedSave() throws {
+        // A file where the folder should be.
+        try Data().write(to: folder)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = DownloadStore(directory: folder)
+        let entry = DownloadedVideo(
+            videoId: "id", title: "", channelTitle: "", thumbnailURL: nil, duration: 1,
+            fileURL: store.destinationURL(for: "id"), downloadedAt: Date())
+        #expect(throws: (any Error).self) { try store.add(entry) }
+        #expect(store.entries.isEmpty)
     }
 
     @Test("Deleting a download removes its video and picture")

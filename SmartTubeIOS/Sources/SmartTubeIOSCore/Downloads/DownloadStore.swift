@@ -115,10 +115,10 @@ public final class DownloadStore {
     }
 
     /// Adds or replaces a download record and persists the manifest.
-    public func add(_ entry: DownloadedVideo) {
-        entries.removeAll { $0.videoId == entry.videoId }
-        entries.append(entry)
-        saveManifest()
+    public func add(_ entry: DownloadedVideo) throws {
+        let updated = entries.filter { $0.videoId != entry.videoId } + [entry]
+        try save(updated)
+        entries = updated
     }
 
     /// Deletes the MP4 file and removes the record from the manifest.
@@ -128,7 +128,8 @@ public final class DownloadStore {
             try? FileManager.default.removeItem(at: thumbnailFileURL(for: videoId))
         }
         entries.removeAll { $0.videoId == videoId }
-        saveManifest()
+        // If it fails, the next start leaves out the entry, since its file is gone.
+        try? save(entries)
     }
 
     // MARK: - Persistence
@@ -150,10 +151,8 @@ public final class DownloadStore {
         }
     }
 
-    private func saveManifest() {
-        let fm = FileManager.default
-        try? fm.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
-        guard let data = try? JSONEncoder().encode(entries) else { return }
-        try? data.write(to: manifestURL, options: .atomic)
+    private func save(_ entries: [DownloadedVideo]) throws {
+        try FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(entries).write(to: manifestURL, options: .atomic)
     }
 }

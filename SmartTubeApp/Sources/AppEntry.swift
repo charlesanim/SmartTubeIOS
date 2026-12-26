@@ -345,6 +345,7 @@ struct AppEntry: App {
             await NewVideoAlerts.shared.check(api: api, auth: authService, settings: settingsStore)
         }
         .backgroundTask(.urlSession(VideoDownloadService.sessionIdentifier)) {
+            // swiftlint:disable:next closure_parameter_position
             [playerStateStore = playerStateStore] in
             await playerStateStore.downloads.finishInBackground()
         }

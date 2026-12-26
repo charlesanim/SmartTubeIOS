@@ -17,8 +17,8 @@ import SmartTubeIOSCore
 //   - While a TV is connected (PlayerStateStore.remote), the video plays there. Incognito
 //     videos stay on the phone, since the TV would add them to its own watch history. So do
 //     Shorts, which the phone plays in a vertical feed.
-//   - If `settings.useTOSPlayerOnIOS` is true (off by default) and this video
-//     hasn't previously hit a fatal embed
+//   - If `settings.useTOSPlayerOnIOS` is true (off by default), and this video
+//     isn't opened from the downloads and hasn't previously hit a fatal embed
 //     error (TOSPlayerStateStore.fallbackVideoId), present the WKWebView-based
 //     TOS-compliant player.
 //   - Otherwise present the AVPlayer-based pipeline.
@@ -49,7 +49,8 @@ public final class PlayerRouter {
             playerState.remote.resume(video)
             return
         }
-        if settingsStore.settings.useTOSPlayerOnIOS && tosState.fallbackVideoId != video.id {
+        // The embedded player can only stream, so a downloaded video doesn't go there.
+        if settingsStore.settings.useTOSPlayerOnIOS && !video.isDownloaded && tosState.fallbackVideoId != video.id {
             if playerState.presentation != .hidden { playerState.stop() }
             tosState.play(video: video, api: api, incognito: incognito)
             return

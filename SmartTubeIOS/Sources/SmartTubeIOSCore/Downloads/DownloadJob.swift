@@ -128,6 +128,20 @@ public struct DownloadJobStore: Sendable {
 
     // MARK: Pieces
 
+    /// Puts a file that just arrived where it stays until `accept`, or until the job ends. An answer to
+    /// an earlier attempt must not replace a piece of the current one.
+    public func hold(_ file: URL, of job: UUID) throws -> URL {
+        let held = folder(of: job).appendingPathComponent("held-\(UUID().uuidString)")
+        try FileManager.default.moveItem(at: file, to: held)
+        return held
+    }
+
+    public func accept(_ held: URL, as piece: DownloadPieceID) throws {
+        let destination = fileURL(for: piece)
+        try? FileManager.default.removeItem(at: destination)
+        try FileManager.default.moveItem(at: held, to: destination)
+    }
+
     /// Those that haven't arrived, or not completely.
     public func missingPieces(of job: DownloadJob) -> [DownloadJob.Piece] {
         job.pieces.filter { piece in
