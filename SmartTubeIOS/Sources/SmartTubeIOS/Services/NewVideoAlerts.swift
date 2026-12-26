@@ -37,6 +37,9 @@ public final class NewVideoAlerts {
 
     private let tapHandler = NotificationTapHandler()
     private let checker = NewVideoAlertChecker()
+    private var currentCheck: Task<Void, Never>?
+    /// Goes up when alerts are turned on or off or the account changes. Older checks stop alerting.
+    private var generation = 0
 
     private init() {}
 
@@ -65,12 +68,25 @@ public final class NewVideoAlerts {
 
     /// Call when the setting changes. Turning alerts on records today's feed as the baseline.
     public func settingChanged(api: InnerTubeAPI, auth: AuthService, settings: SettingsStore) async {
+        await stopCurrentCheck()
         await NewVideoAlertStore.shared.reset()
         guard settings.settings.newVideoAlertsEnabled else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshTaskID)
             return
         }
         await check(api: api, auth: auth, settings: settings)
+    }
+
+    /// Call when another account or channel becomes active. Its current feed becomes the baseline.
+    func accountChanged(api: InnerTubeAPI, auth: AuthService, settings: SettingsStore) async {
+        await stopCurrentCheck()
+        await check(api: api, auth: auth, settings: settings)
+    }
+
+    private func stopCurrentCheck() async {
+        generation += 1
+        currentCheck?.cancel()
+        await currentCheck?.value
     }
 
     /// Asks iOS for the next background check, replacing the previous request.
@@ -91,12 +107,31 @@ public final class NewVideoAlerts {
         // First, so that a failed check doesn't end the chain.
         scheduleNextCheck(settings: settings)
         guard settings.settings.newVideoAlertsEnabled else { return }
+        let previous = currentCheck
+        let generation = generation
+        let task = Task {
+            await previous?.value
+            await runCheck(generation: generation, api: api, auth: auth, settings: settings)
+        }
+        currentCheck = task
+        // iOS cancels the background refresh when its time is up.
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func runCheck(
+        generation: Int, api: InnerTubeAPI, auth: AuthService, settings: SettingsStore
+    ) async {
         do {
             let source = try await prepareSource(api: api, auth: auth)
+            let watchedIDs = Set(LocalWatchHistoryStore.shared.entries.map(\.video.id))
             let videos = try await checker.check(
-                source: source, api: api, filter: NewVideoAlertFilter(settings.settings))
+                source: source, api: api, filter: NewVideoAlertFilter(settings.settings, watchedIDs: watchedIDs))
             alertsLog.notice("check finished: \(videos.count, privacy: .public) new")
-            await post(NewVideoAlertContent.alerts(for: videos))
+            await post(NewVideoAlertContent.alerts(for: videos), generation: generation)
         } catch {
             alertsLog.error("check failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -111,17 +146,23 @@ public final class NewVideoAlerts {
 
     /// In a background launch the views that normally hand the token to `api` may not exist.
     private func prepareSource(api: InnerTubeAPI, auth: AuthService) async throws -> NewVideoAlertChecker.Source {
-        guard auth.isSignedIn else { return .local }
+        guard let id = Self.accountID(of: auth) else { return .local }
         await api.setAuthToken(try await auth.validAccessToken())
-        return .account(id: "\(auth.gaiaId ?? "")/\(auth.activePageId ?? "")")
+        return .account(id: id)
+    }
+
+    /// The active account and channel, or nil when signed out.
+    static func accountID(of auth: AuthService) -> String? {
+        auth.isSignedIn ? "\(auth.gaiaId ?? "")/\(auth.activePageId ?? "")" : nil
     }
 
     // MARK: Notifications
 
-    private func post(_ alerts: [NewVideoAlertContent]) async {
+    private func post(_ alerts: [NewVideoAlertContent], generation: Int) async {
         guard !alerts.isEmpty else { return }
         let thumbnails = await Self.downloadThumbnails(for: alerts)
         for alert in alerts {
+            guard generation == self.generation else { return }
             let content = UNMutableNotificationContent()
             content.title = alert.title
             content.body = alert.body
@@ -204,6 +245,9 @@ private struct NewVideoAlertsModifier: ViewModifier {
             }
             .onChange(of: settings.settings.newVideoAlertsEnabled) { _, _ in
                 Task { await NewVideoAlerts.shared.settingChanged(api: api, auth: auth, settings: settings) }
+            }
+            .onChange(of: NewVideoAlerts.accountID(of: auth)) { _, _ in
+                Task { await NewVideoAlerts.shared.accountChanged(api: api, auth: auth, settings: settings) }
             }
     }
 }

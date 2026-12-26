@@ -169,10 +169,14 @@ public struct HomeView: View {
     }
 
     #if os(iOS)
-    /// The videos listed in the Subscriptions section, or none while another section is open.
+    /// The released videos listed in the Subscriptions section, or none while another section is open.
     private var shownSubscriptionIDs: [String] {
         guard selectedSection.type == .subscriptions, sectionVM.currentSection.type == .subscriptions else { return [] }
-        return sectionVM.videoGroups.flatMap(\.videos).map(\.id)
+        let hideMostRelevant = store.settings.hideMostRelevantSection
+        return sectionVM.videoGroups.flatMap(\.videos)
+            .filter { !$0.isUpcoming && !(hideMostRelevant && $0.isMostRelevant) }
+            .filter { subscriptionsChannelFilter == nil || $0.channelId == subscriptionsChannelFilter }
+            .map(\.id)
     }
     #endif
 

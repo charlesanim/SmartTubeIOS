@@ -21,6 +21,9 @@ public struct NewVideoAlertChecker: Sendable {
         }
     }
 
+    /// Enough for days without a check, within the 30 seconds of a background refresh.
+    static let maxPages = 5
+
     let store: NewVideoAlertStore
     let localStore: LocalSubscriptionStore
     let localFeed: LocalSubscriptionFeedService
@@ -41,29 +44,52 @@ public struct NewVideoAlertChecker: Sendable {
         source: Source, api: any InnerTubeAPIProtocol, filter: NewVideoAlertFilter, now: Date = Date()
     ) async throws -> [Video] {
         let feed: [Video]
+        var followedChannels: Set<String>?
         switch source {
         case .account:
-            feed = try await api.fetchSubscriptions().videos
+            feed = try await accountFeed(source: source, api: api)
         case .local:
             // A new cache, because the shared one can hide videos from the last 15 minutes.
+            followedChannels = Set(await localStore.allChannels().map(\.id))
             feed = await localFeed.fetchFeed(store: localStore, cache: LocalSubscriptionFeedCache(), api: api)
         }
         // Out of background time: the feed may be incomplete, so leave the videos for the next check.
         try Task.checkCancellation()
-        return await store.recordCheck(feed: feed, source: source.key, now: now)
-            .filter(filter.allows)
+        return await store.recordCheck(
+            feed: feed, source: source.key, followedChannels: followedChannels, now: now
+        )
+        .filter(filter.allows)
+    }
+
+    /// Pages back to the videos known from the last check. A page that fails to load fails the
+    /// check, so nothing is recorded and the next one starts over.
+    private func accountFeed(source: Source, api: any InnerTubeAPIProtocol) async throws -> [Video] {
+        var page = try await api.fetchSubscriptions()
+        var videos = page.videos
+        var pageCount = 1
+        while pageCount < Self.maxPages, let token = page.nextPageToken,
+            await store.mayHaveMore(after: page.videos, source: source.key)
+        {
+            page = try await api.fetchSubscriptions(continuationToken: token)
+            videos += page.videos
+            pageCount += 1
+        }
+        return videos
     }
 }
 
 // MARK: - NewVideoAlertFilter
 
-/// The settings that decide which new videos alert.
+/// Decides which new videos alert, from the settings and what was watched already.
 public struct NewVideoAlertFilter: Sendable {
     let includeShorts: Bool
     /// Muted and blocked channels: channelId to title.
     let silentChannels: [String: String]
+    let watchedIDs: Set<String>
 
-    public init(_ settings: AppSettings) {
+    /// `watchedIDs` are the videos in the watch history of this device.
+    public init(_ settings: AppSettings, watchedIDs: Set<String> = []) {
+        self.watchedIDs = watchedIDs
         includeShorts = settings.newVideoAlertsIncludeShorts && !settings.hideShorts
         silentChannels = settings.newVideoAlertsMutedChannels
             .merging(settings.blockedChannels) { muted, _ in muted }
@@ -71,6 +97,7 @@ public struct NewVideoAlertFilter: Sendable {
 
     func allows(_ video: Video) -> Bool {
         if video.isShort, !includeShorts { return false }
+        if watchedIDs.contains(video.id) { return false }
         // Started on another device.
         if let progress = video.watchProgress, progress > 0 { return false }
         if let id = video.channelId { return silentChannels[id] == nil }
