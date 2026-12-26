@@ -37,9 +37,6 @@ extension AuthService {
         guard refreshToken == account else { throw CancellationError() }
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         authLog.notice("fetchUserInfo() — HTTP \(statusCode)")
-        if let bodyStr = String(data: data, encoding: .utf8) {
-            authLog.notice("fetchUserInfo() — response: \(String(bodyStr.prefix(600)))")
-        }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             authLog.error("fetchUserInfo() — JSON parse failed")
             return
@@ -56,14 +53,13 @@ extension AuthService {
                 (nameDict["runs"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined()
                 ?? nameDict["simpleText"] as? String
         }
-        authLog.notice("fetchUserInfo() — accountName=\(self.accountName ?? "nil")")
+        authLog.notice("fetchUserInfo() — accountName \(self.accountName == nil ? "missing" : "present")")
         if let photoDict = item["accountPhoto"] as? [String: Any],
             let thumbnails = photoDict["thumbnails"] as? [[String: Any]],
             let last = thumbnails.last,
             let urlStr = last["url"] as? String
         {
             accountAvatarURL = URL(string: urlStr.hasPrefix("//") ? "https:\(urlStr)" : urlStr)
-            authLog.notice("fetchUserInfo() — avatarURL=\(urlStr)")
         }
         if let channel = activeChannel, !channel.isPrimary {
             accountName = channel.name

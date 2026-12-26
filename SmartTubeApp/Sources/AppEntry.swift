@@ -173,6 +173,7 @@ struct AppEntry: App {
                         consumeQueueInjectFromLaunchArgs()
                         consumeDeepLinkFromLaunchArgs()
                         authService.handleForeground()
+                        Task { await authService.refreshIfNeeded() }
                         browseViewModel.refreshIfStale()
                     }
                 }
@@ -200,6 +201,9 @@ struct AppEntry: App {
                 .environment(browseViewModel)
                 .environment(settingsStore)
                 .environment(\.innerTubeAPI, api)
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { Task { await authService.refreshIfNeeded() } }
+                }
                 .onChange(of: authService.accessToken, initial: true) { _, newToken in
                     Task {
                         await api.setAuthToken(newToken)
@@ -305,6 +309,7 @@ struct AppEntry: App {
                             consumeQueueInjectFromLaunchArgs()
                             consumeBotGuardProbeFromLaunchArgs()
                             authService.handleForeground()
+                            Task { await authService.refreshIfNeeded() }
                             browseViewModel.refreshIfStale()
                             consumePendingRSSFeedURL()
                             #if os(iOS)

@@ -69,7 +69,7 @@ extension AuthService {
                 do { try await fetchUserInfo() } catch {
                     authLog.error("fetchUserInfo after sign-in failed: \(String(describing: error))")
                 }
-                authLog.notice("✅ Signed in as \(self.accountName ?? "unknown")")
+                authLog.notice("✅ Signed in")
                 // Fetch YouTube.com SAPISID cookie for WEB_CREATOR SAPISIDHASH auth.
                 // Best-effort: runs in background, failure doesn't block sign-in.
                 Task { await self.fetchYouTubeWebCookies() }
