@@ -23,7 +23,7 @@ public final class NewVideoAlerts {
         (Bundle.main.bundleIdentifier ?? "com.void.smarttube.app") + ".newVideoCheck"
 
     private static let checkInterval: TimeInterval = 15 * 60
-    private static let urlKey = "url"
+    private nonisolated static let urlKey = "url"
 
     /// Opens the URL of a tapped notification. A tap that launched the app waits for it.
     public var onOpen: (@MainActor (URL) -> Void)? {
@@ -93,7 +93,8 @@ public final class NewVideoAlerts {
         guard settings.settings.newVideoAlertsEnabled else { return }
         do {
             let source = try await prepareSource(api: api, auth: auth)
-            let videos = try await checker.check(source: source, api: api, settings: settings.settings)
+            let videos = try await checker.check(
+                source: source, api: api, filter: NewVideoAlertFilter(settings.settings))
             alertsLog.notice("check finished: \(videos.count, privacy: .public) new")
             await post(NewVideoAlertContent.alerts(for: videos))
         } catch {

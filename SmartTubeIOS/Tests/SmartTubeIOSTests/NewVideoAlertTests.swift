@@ -23,7 +23,9 @@ struct NewVideoAlertTests {
             isUpcoming: upcoming, isShort: short, watchProgress: progress)
     }
 
-    private func check(_ store: NewVideoAlertStore, _ feed: [Video], source: String = "a", after: Double = 0) async
+    private func check(
+        _ store: NewVideoAlertStore, _ feed: [Video], source: String = "a", after: Double = 0
+    ) async
         -> [String]
     {
         await store.recordCheck(feed: feed, source: source, now: now.addingTimeInterval(after)).map(\.id)
@@ -114,9 +116,10 @@ struct NewVideoAlertTests {
         let api = MockInnerTubeAPI()
         let checker = makeChecker()
         api.subscriptionsResult = VideoGroup(title: "Subs", videos: [makeVideo("base")])
-        _ = try await checker.check(source: account, api: api, settings: settings, now: now)
+        _ = try await checker.check(source: account, api: api, filter: NewVideoAlertFilter(settings), now: now)
         api.subscriptionsResult = VideoGroup(title: "Subs", videos: videos)
-        return try await checker.check(source: account, api: api, settings: settings, now: now).map(\.id)
+        return try await checker.check(source: account, api: api, filter: NewVideoAlertFilter(settings), now: now).map(
+            \.id)
     }
 
     @Test("Muted and blocked channels, Shorts and started videos are left out")
@@ -152,14 +155,15 @@ struct NewVideoAlertTests {
         let api = MockInnerTubeAPI()
         let checker = makeChecker()
         api.subscriptionsResult = VideoGroup(title: "Subs", videos: [makeVideo("a")])
-        _ = try await checker.check(source: account, api: api, settings: AppSettings(), now: now)
+        _ = try await checker.check(source: account, api: api, filter: NewVideoAlertFilter(AppSettings()), now: now)
         api.errorToThrow = URLError(.notConnectedToInternet)
         await #expect(throws: URLError.self) {
-            try await checker.check(source: account, api: api, settings: AppSettings(), now: now)
+            try await checker.check(source: account, api: api, filter: NewVideoAlertFilter(AppSettings()), now: now)
         }
         api.errorToThrow = nil
         api.subscriptionsResult = VideoGroup(title: "Subs", videos: [makeVideo("b"), makeVideo("a")])
-        let videos = try await checker.check(source: account, api: api, settings: AppSettings(), now: now)
+        let videos = try await checker.check(
+            source: account, api: api, filter: NewVideoAlertFilter(AppSettings()), now: now)
         #expect(videos.map(\.id) == ["b"])
     }
 

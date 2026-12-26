@@ -35,10 +35,10 @@ public struct NewVideoAlertChecker: Sendable {
         self.localFeed = localFeed
     }
 
-    /// Returns the videos to alert for. A video that the settings leave out counts as seen, so
+    /// Returns the videos to alert for. A video that `filter` leaves out counts as seen, so
     /// changing a setting later doesn't bring up old videos.
     public func check(
-        source: Source, api: any InnerTubeAPIProtocol, settings: AppSettings, now: Date = Date()
+        source: Source, api: any InnerTubeAPIProtocol, filter: NewVideoAlertFilter, now: Date = Date()
     ) async throws -> [Video] {
         let feed: [Video]
         switch source {
@@ -51,20 +51,30 @@ public struct NewVideoAlertChecker: Sendable {
         // Out of background time: the feed may be incomplete, so leave the videos for the next check.
         try Task.checkCancellation()
         return await store.recordCheck(feed: feed, source: source.key, now: now)
-            .filter { settings.wantsNewVideoAlert(for: $0) }
+            .filter(filter.allows)
     }
 }
 
-extension AppSettings {
-    func wantsNewVideoAlert(for video: Video) -> Bool {
-        if video.isShort, hideShorts || !newVideoAlertsIncludeShorts { return false }
+// MARK: - NewVideoAlertFilter
+
+/// The settings that decide which new videos alert.
+public struct NewVideoAlertFilter: Sendable {
+    let includeShorts: Bool
+    /// Muted and blocked channels: channelId to title.
+    let silentChannels: [String: String]
+
+    public init(_ settings: AppSettings) {
+        includeShorts = settings.newVideoAlertsIncludeShorts && !settings.hideShorts
+        silentChannels = settings.newVideoAlertsMutedChannels
+            .merging(settings.blockedChannels) { muted, _ in muted }
+    }
+
+    func allows(_ video: Video) -> Bool {
+        if video.isShort, !includeShorts { return false }
         // Started on another device.
         if let progress = video.watchProgress, progress > 0 { return false }
-        if let id = video.channelId {
-            return newVideoAlertsMutedChannels[id] == nil && blockedChannels[id] == nil
-        }
+        if let id = video.channelId { return silentChannels[id] == nil }
         // Some feed tiles carry only the channel's name.
-        return !newVideoAlertsMutedChannels.values.contains(video.channelTitle)
-            && !blockedChannels.values.contains(video.channelTitle)
+        return !silentChannels.values.contains(video.channelTitle)
     }
 }
