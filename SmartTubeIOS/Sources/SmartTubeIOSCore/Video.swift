@@ -136,13 +136,25 @@ public extension Video {
         return formatDuration(duration)
     }
 
+    /// Short view count without a unit: "950", "1.5K", "200K", "2M".
     var formattedViewCount: String {
         guard let viewCount else { return "" }
-        switch viewCount {
-        case 0..<1_000: return "\(viewCount) views"
-        case 1_000..<1_000_000: return String(format: "%.1fK views", Double(viewCount) / 1_000)
-        default: return String(format: "%.1fM views", Double(viewCount) / 1_000_000)
-        }
+        let count = Double(viewCount)
+        // Each limit is where one decimal would round up to 1000 of the smaller unit.
+        let (value, suffix): (Double, String) =
+            switch viewCount {
+            case ..<1_000: (count, "")
+            case ..<999_950: (count / 1_000, "K")
+            case ..<999_950_000: (count / 1_000_000, "M")
+            default: (count / 1_000_000_000, "B")
+            }
+        let number = String(format: "%.1f", value)
+        return (number.hasSuffix(".0") ? String(number.dropLast(2)) : number) + suffix
+    }
+
+    /// "1.5K views", or empty if the count is unknown.
+    var viewCountText: String {
+        viewCount == nil ? "" : "\(formattedViewCount) views"
     }
 
     /// High-quality thumbnail URL using YouTube's image CDN (480×360, always available).
@@ -194,9 +206,26 @@ public extension Video {
         [URL(string: "https://i.ytimg.com/vi/\(id)/hq720.jpg")].compactMap { $0 } + thumbnailFallbackURLs
     }
 
-    /// Portrait (9:16) thumbnail used for Shorts cards.
-    /// YouTube generates `oardefault.jpg` (360×640) for every Short.
+    /// Portrait (9:16) thumbnail used for Shorts cards: the Short's cover image
+    /// (`oardefault.jpg`, 1080×1920). It is missing (404) for many Shorts — about a
+    /// third of a 30-Short sample in Nov 2026 — so pair it with
+    /// `portraitThumbnailFallbackURLs`.
     var portraitThumbnailURL: URL? {
         URL(string: "https://i.ytimg.com/vi/\(id)/oardefault.jpg")
+    }
+
+    /// Fallbacks for a Short's portrait thumbnail, best first, excluding `primary`:
+    /// the cover (`oardefault`), then the auto-generated portrait frame (`oar2.jpg`,
+    /// 1080×1920, present for every Short in the sample above even where `oardefault`
+    /// and `sardefault` 404), then the landscape `hqdefault` (always present).
+    /// `frame0.jpg` is left out: it is often a black first frame.
+    func portraitThumbnailFallbackURLs(excluding primary: URL?) -> [URL] {
+        [
+            portraitThumbnailURL,
+            URL(string: "https://i.ytimg.com/vi/\(id)/oar2.jpg"),
+            highQualityThumbnailURL,
+        ]
+        .compactMap { $0 }
+        .filter { $0 != primary }
     }
 }

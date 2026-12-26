@@ -5,10 +5,11 @@ import SwiftUI
 //
 // Portrait (9:16) card for a single YouTube Short.
 // Shows the thumbnail cropped to portrait with a dark gradient overlay
-// and the title text at the bottom.  Used inside ShortsRowSection.
+// and the title text at the bottom.  Used inside ShortsRowSection and ShortsMosaic.
 
 struct ShortsCardView: View {
     let video: Video
+    var corners = RectangleCornerRadii(topLeading: 8, bottomLeading: 8, bottomTrailing: 8, topTrailing: 8)
     let onTap: () -> Void
 
     @Environment(AuthService.self) private var authService
@@ -20,16 +21,17 @@ struct ShortsCardView: View {
     #endif
 
     /// Primary thumbnail URL: portrait oardefault.jpg when the API provided one
-    /// (reelItemRenderer), landscape thumbnailURL otherwise.
-    /// YouTube returns HTTP 200 with a blank black image for oardefault.jpg when
-    /// no portrait thumbnail exists, so we skip it for non-reelItemRenderer Shorts.
+    /// (reelItemRenderer), the API's thumbnailURL otherwise. oardefault.jpg 404s for
+    /// many Shorts; the portrait fallback chain then takes over.
     private var primaryURL: URL? {
         video.hasPortraitThumbnail ? video.portraitThumbnailURL : video.thumbnailURL
     }
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            ThumbnailFillView(primaryURL: primaryURL, fallbackURLs: video.thumbnailFallbackURLs)
+            ThumbnailFillView(
+                primaryURL: primaryURL,
+                fallbackURLs: video.portraitThumbnailFallbackURLs(excluding: primaryURL))
 
             // Dark gradient + title overlay at the bottom.
             LinearGradient(
@@ -45,7 +47,7 @@ struct ShortsCardView: View {
                     .padding(8)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(UnevenRoundedRectangle(cornerRadii: corners, style: .continuous))
         .overlay(alignment: .bottomTrailing) {
             let dur = video.formattedDuration
             if !dur.isEmpty {

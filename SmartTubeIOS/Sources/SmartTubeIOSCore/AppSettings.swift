@@ -36,6 +36,27 @@ public struct AppSettings: Codable {
 
     /// When `true`, the current video replays from the start instead of advancing.
     public var loopEnabled: Bool
+
+    /// What happens when a video ends. Playing from the queue continues to its next video
+    /// unless this is `.loop`.
+    public enum EndOfVideoAction: CaseIterable, Sendable {
+        case nothing, loop, autoplay
+    }
+
+    /// Single choice over `loopEnabled` and `autoplayEnabled`; the players check loop first.
+    /// Choosing `.loop` keeps `autoplayEnabled`, so turning Loop off in the player restores
+    /// the previous choice.
+    public var endOfVideoAction: EndOfVideoAction {
+        get {
+            if loopEnabled { return .loop }
+            return autoplayEnabled ? .autoplay : .nothing
+        }
+        set {
+            loopEnabled = newValue == .loop
+            if newValue != .loop { autoplayEnabled = newValue == .autoplay }
+        }
+    }
+
     /// When `true`, autoplay picks a random video from the related-videos list.
     public var shuffleEnabled: Bool
     /// When `true`, playing from the Current Queue picks a random remaining video instead of the next sequential one.
@@ -47,6 +68,8 @@ public struct AppSettings: Codable {
     public var compactThumbnails: Bool
     /// Loads 1280×720 CDN thumbnails instead of the smaller API-provided ones.
     public var highResThumbnails: Bool
+    /// Most storage that saved thumbnails may use, in MB. 0 keeps them only while the app is open.
+    public var thumbnailCacheLimit: Int
     /// #121: hides videos from Home/Subscriptions once their watched fraction
     /// (`Video.watchProgress`, YouTube's own resume-progress signal) reaches
     /// `hideWatchedThreshold`. History is deliberately never filtered by this —
@@ -73,6 +96,23 @@ public struct AppSettings: Codable {
     public var settingsPINHash: String?
     public var hideShorts: Bool
     public var hideLiveShorts: Bool
+    /// Shorts player: when `true`, advance to the next Short when one ends; when `false`
+    /// (default, matching the official app) the Short loops. Independent of `loopEnabled`.
+    public var shortsAutoScroll: Bool
+    /// When `true`, the Shorts tab is removed from the tab bar / sidebar (iOS only).
+    public var hideShortsTab: Bool
+    /// Shorts player: show captions (the preferred caption language when the Short has
+    /// it, otherwise the Short's own track). Separate from the main player's choice
+    /// because Shorts come in every language.
+    public var shortsCaptions: Bool
+    /// Shorts player: skip SponsorBlock segments (default on). Only applies while
+    /// `sponsorBlockEnabled` is on, with the same categories as the main player.
+    public var shortsSponsorBlock: Bool
+    /// Shorts player: zoom the video in so its top reaches the top of the screen
+    /// (behind the status bar) while its bottom stays at the progress bar, cropping
+    /// the sides, like the official app. Off (default): the video starts below the
+    /// status bar.
+    public var shortsFillScreen: Bool
     public var hideVideoPremieres: Bool
     /// When `true` (default), a per-device `visitorData` token is included in home-feed
     /// requests so YouTube tailors recommendations to this device.
@@ -138,6 +178,12 @@ public struct AppSettings: Codable {
     /// Passed to `SponsorBlockService.fetchSegments` so we only fetch relevant segments.
     public var activeSponsorCategories: Set<SponsorSegment.Category> {
         Set(sponsorBlockActions.compactMap { $0.value != .nothing ? $0.key : nil })
+    }
+
+    /// Whether Shorts skip SponsorBlock segments: needs SponsorBlock itself on. While
+    /// it is off, `shortsSponsorBlock` keeps its value for when it comes back on.
+    public var shortsSponsorBlockActive: Bool {
+        sponsorBlockEnabled && shortsSponsorBlock
     }
 
     /// Returns the action for a given category (`.nothing` if not configured).
@@ -206,7 +252,20 @@ public struct AppSettings: Codable {
 
     // MARK: Types
 
-    /// Canonical ordered list of selectable playback speeds — single source of truth.
+    /// Speeds offered for the default playback speed in Settings, in ascending order.
+    public static let playbackSpeedStops: [Double] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, 5]
+
+    /// Index of the stop closest to `speed`, which can be any speed picked in the player.
+    public static func nearestPlaybackSpeedStop(to speed: Double) -> Int {
+        playbackSpeedStops.indices.min {
+            abs(playbackSpeedStops[$0] - speed) < abs(playbackSpeedStops[$1] - speed)
+        } ?? 0
+    }
+
+    /// Choices for `thumbnailCacheLimit`.
+    public static let thumbnailCacheLimits = [0, 25, 50, 100, 250]
+
+    /// Speeds offered in the player menus.
     public static let availableSpeeds: [Double] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 
     /// Canonical ordered list of selectable seek-interval values (seconds) — used by Stepper on iOS and Picker on tvOS.
@@ -287,6 +346,7 @@ public struct AppSettings: Codable {
         defaultSection = BrowseSection.SectionType.home.rawValue
         compactThumbnails = false
         highResThumbnails = false
+        thumbnailCacheLimit = 50
         hideWatchedVideos = false
         hideMostRelevantSection = false
         hideWatchedThreshold = 0.9
@@ -295,11 +355,16 @@ public struct AppSettings: Codable {
         settingsPINHash = nil
         hideShorts = false
         hideLiveShorts = false
+        shortsAutoScroll = false
+        hideShortsTab = false
+        shortsCaptions = false
+        shortsSponsorBlock = true
+        shortsFillScreen = false
         hideVideoPremieres = false
         perDeviceRecommendationsEnabled = true
         themeName = .system
         accentColor = .system
-        gridColumnsPortrait = 2
+        gridColumnsPortrait = 1
         gridColumnsLandscape = 3
         enabledSections = BrowseSection.defaultSections.map(\.type)
         historyState = .enabled
@@ -361,7 +426,7 @@ private extension KeyedDecodingContainer {
 }
 
 extension AppSettings {
-    static let currentVersion = 2
+    static let currentVersion = 3
 
     /// On an iPhone a video goes on when the phone locks. Leaving the app on Apple TV or a Mac isn't the same.
     static var playsInBackgroundByDefault: Bool {
@@ -376,6 +441,8 @@ extension AppSettings {
     public mutating func migrate() {
         // Before version 2, background playback was off by default, and saved as such.
         if settingsVersion < 2, Self.playsInBackgroundByDefault { backgroundPlaybackEnabled = true }
+        // Version 3: video cards are full width in portrait. The old default was 2 columns.
+        if settingsVersion < 3, gridColumnsPortrait == 2 { gridColumnsPortrait = 1 }
         settingsVersion = max(settingsVersion, Self.currentVersion)
     }
 
@@ -400,6 +467,7 @@ extension AppSettings {
         case defaultSection
         case compactThumbnails
         case highResThumbnails
+        case thumbnailCacheLimit
         case hideWatchedVideos
         case hideMostRelevantSection
         case hideWatchedThreshold
@@ -408,6 +476,11 @@ extension AppSettings {
         case settingsPINHash
         case hideShorts
         case hideLiveShorts
+        case shortsAutoScroll
+        case hideShortsTab
+        case shortsCaptions
+        case shortsSponsorBlock
+        case shortsFillScreen
         case hideVideoPremieres
         case perDeviceRecommendationsEnabled
         case themeName
@@ -459,6 +532,8 @@ extension AppSettings {
         defaultSection = c.safeDecode(String.self, forKey: .defaultSection, default: d.defaultSection)
         compactThumbnails = c.safeDecode(Bool.self, forKey: .compactThumbnails, default: d.compactThumbnails)
         highResThumbnails = c.safeDecode(Bool.self, forKey: .highResThumbnails, default: d.highResThumbnails)
+        let cacheLimit = c.safeDecode(Int.self, forKey: .thumbnailCacheLimit, default: d.thumbnailCacheLimit)
+        thumbnailCacheLimit = Self.thumbnailCacheLimits.contains(cacheLimit) ? cacheLimit : d.thumbnailCacheLimit
         hideWatchedVideos = c.safeDecode(Bool.self, forKey: .hideWatchedVideos, default: d.hideWatchedVideos)
         hideMostRelevantSection = c.safeDecode(
             Bool.self, forKey: .hideMostRelevantSection, default: d.hideMostRelevantSection)
@@ -469,6 +544,11 @@ extension AppSettings {
         settingsPINHash = c.safeDecode(String?.self, forKey: .settingsPINHash, default: d.settingsPINHash)
         hideShorts = c.safeDecode(Bool.self, forKey: .hideShorts, default: d.hideShorts)
         hideLiveShorts = c.safeDecode(Bool.self, forKey: .hideLiveShorts, default: d.hideLiveShorts)
+        shortsAutoScroll = c.safeDecode(Bool.self, forKey: .shortsAutoScroll, default: d.shortsAutoScroll)
+        hideShortsTab = c.safeDecode(Bool.self, forKey: .hideShortsTab, default: d.hideShortsTab)
+        shortsCaptions = c.safeDecode(Bool.self, forKey: .shortsCaptions, default: d.shortsCaptions)
+        shortsSponsorBlock = c.safeDecode(Bool.self, forKey: .shortsSponsorBlock, default: d.shortsSponsorBlock)
+        shortsFillScreen = c.safeDecode(Bool.self, forKey: .shortsFillScreen, default: d.shortsFillScreen)
         hideVideoPremieres = c.safeDecode(Bool.self, forKey: .hideVideoPremieres, default: d.hideVideoPremieres)
         perDeviceRecommendationsEnabled = c.safeDecode(
             Bool.self, forKey: .perDeviceRecommendationsEnabled, default: d.perDeviceRecommendationsEnabled)
@@ -476,10 +556,14 @@ extension AppSettings {
         accentColor = c.safeDecode(AccentColorChoice.self, forKey: .accentColor, default: d.accentColor)
         let columns = Self.availableGridColumnCounts
         gridColumnsPortrait = min(
-            max(c.safeDecode(Int.self, forKey: .gridColumnsPortrait, default: d.gridColumnsPortrait), columns.lowerBound),
+            max(
+                c.safeDecode(Int.self, forKey: .gridColumnsPortrait, default: d.gridColumnsPortrait), columns.lowerBound
+            ),
             columns.upperBound)
         gridColumnsLandscape = min(
-            max(c.safeDecode(Int.self, forKey: .gridColumnsLandscape, default: d.gridColumnsLandscape), columns.lowerBound),
+            max(
+                c.safeDecode(Int.self, forKey: .gridColumnsLandscape, default: d.gridColumnsLandscape),
+                columns.lowerBound),
             columns.upperBound)
         enabledSections = c.safeDecode(
             [BrowseSection.SectionType].self, forKey: .enabledSections, default: d.enabledSections)

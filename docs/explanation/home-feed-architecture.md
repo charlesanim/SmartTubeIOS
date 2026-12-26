@@ -54,7 +54,8 @@ public struct BrowseSection {
 ### Key Methods in InnerTubeAPI
 - `fetchHome(continuationToken)` - Single VideoGroup (flat parse)
 - `fetchHomeRows(continuationToken)` - **[VideoGroup]** - Multiple horizontal shelves
-- `fetchShorts()` - Browse ID: `"FEshorts"` 
+- `fetchShorts()` - the Shorts *shelf* (Home/Browse rows): the first page of YouTube's Shorts sequence, with titles, personalised when signed in; a "#shorts" search is the fallback
+- `fetchShortsFeed(seedVideoId:)` / `fetchShortsFeedMore(continuation:)` - the Shorts *player* feed (Shorts tab, tapped shelf Shorts). Uses the same sequence on TVHTML5 (`reel/reel_item_watch` for a seedless start, `reel/reel_watch_sequence` for pages; follow-up pages must send `continuation`, not `sequenceParams`). The "#shorts" search is its last-resort fallback. See `ShortsFeedViewModel`.
 - `fetchSubscriptions()` - Browse ID: `"FEsubscriptions"`
 - `fetchHistory()` - Browse ID: `"FEhistory"`
 - `fetchMusic()` - Browse ID: `"FEmusic_home"`
@@ -199,8 +200,8 @@ let gridVideos = vm.videoGroups
 1. **Home feed** (`fetchHomeRows`) returns mixed content: some shelves contain only regular videos, some might have shorts
    - Shorts appear as individual items mixed within regular video rows
    
-2. **Shorts section** (`fetchShorts` → browse ID `"FEshorts"`) returns dedicated shorts feed
-   - Browse ID: `"FEshorts"` parsed via `parseReelItemRenderer` or `parseVideoGroup`
+2. **Shorts section** (`fetchShorts`) returns the Shorts feed of the account
+   - Parsed in `InnerTubeAPI+ShortsFeed.swift`, which leaves out ads and requests each title separately
    - Videos have `isShort: true`
 
 3. **Settings** (`AppSettings.hideShorts`):
@@ -208,14 +209,14 @@ let gridVideos = vm.videoGroups
    - Applied during view rendering, not at API layer
 
 4. **Home view rendering**:
-   - Shelves are rendered as horizontal scrolls
-   - Shorts within shelves are not visually differentiated; not auto-separated into own shelf
+   - Videos and Shorts are separated by `isShort`
+   - iOS and macOS: `VideoGridSection` shows a `ShortsMosaic` of four Shorts after every four videos
+     (rounded up to full rows). `ShortsFeedLayout` picks the places and keeps them while pages load
+   - tvOS: Shorts are in a row (`ShortsRowSection`) pinned above the videos
 
-### No Explicit Separation
+### Mixed API Results
 - The API doesn't separate shorts from regular videos in the home shelves
 - Both types can appear mixed in the same VideoGroup
-- Separation is only done if `hideShorts` is enabled in settings
-- No automatic "Shorts shelf" created from mixed content
 
 ## Continuation & Pagination
 - Each VideoGroup can have `nextPageToken` for pagination

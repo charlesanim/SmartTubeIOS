@@ -23,6 +23,7 @@ struct DownloadsView: View {
             List {
                 ForEach(downloads.items) { item in
                     ActiveDownloadRow(item: item, downloads: downloads)
+                        .listRowBackground(Color.clear)
                 }
                 ForEach(entries) { entry in
                     Button {
@@ -31,6 +32,7 @@ struct DownloadsView: View {
                         DownloadedVideoRow(entry: entry, thumbnailFile: store.thumbnailFileURL(for: entry.videoId))
                     }
                     .buttonStyle(.plain)
+                    .listRowBackground(Color.clear)
                     .accessibilityIdentifier(AccessibilityID.Downloads.row(entry.videoId))
                     .swipeActions {
                         Button(role: .destructive) {

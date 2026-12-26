@@ -1,15 +1,35 @@
 import SmartTubeIOSCore
 import SwiftUI
 
+#if os(iOS)
+import UIKit
+#endif
+
 // MARK: - ShortsPresentation
 //
-// Shared Identifiable wrapper used by BrowseView and ChannelView to present
+// Shared Identifiable wrapper used by HomeView, BrowseView and ChannelView to present
 // ShortsPlayerView via .fullScreenCover(item:).
 
 struct ShortsPresentation: Identifiable {
     let id = UUID()
-    let videos: [Video]
-    let startIndex: Int
+    let source: ShortsFeedViewModel.Source
+
+    /// A Short tapped in a feed shelf: like the official app, play it and continue
+    /// with YouTube's Shorts sequence seeded from it (not the rest of the shelf).
+    /// Hermetic UI tests (`--uitesting`) keep paging the shelf's stub list instead.
+    init(shelf videos: [Video], startIndex: Int) {
+        if ProcessInfo.processInfo.arguments.contains("--uitesting") || !videos.indices.contains(startIndex) {
+            source = .list(videos, startIndex: startIndex)
+        } else {
+            source = .algorithm(seed: videos[startIndex])
+        }
+    }
+
+    /// A Short tapped in a fixed list (a channel's Shorts): page through that list,
+    /// then continue with YouTube's sequence.
+    init(list videos: [Video], startIndex: Int) {
+        source = .list(videos, startIndex: startIndex)
+    }
 }
 
 // MARK: - ChannelDestination
@@ -70,6 +90,30 @@ extension EnvironmentValues {
     }
 }
 
+private struct IsFullWidthVideoCardKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// `true` in a video grid with one column, whose cards span the screen.
+    var isFullWidthVideoCard: Bool {
+        get { self[IsFullWidthVideoCardKey.self] }
+        set { self[IsFullWidthVideoCardKey.self] = newValue }
+    }
+}
+
+#if !os(tvOS)
+extension View {
+    /// Side margins of a video grid: none with one column, so the cards span the screen.
+    func videoGridMargins(_ settings: AppSettings, landscape: Bool) -> some View {
+        let isFullWidth = videoGridColumns(settings, landscape: landscape).count == 1
+        return
+            padding(.horizontal, isFullWidth ? 0 : nil)
+            .environment(\.isFullWidthVideoCard, isFullWidth)
+    }
+}
+#endif
+
 // MARK: - Accent color
 
 extension AppSettings.AccentColorChoice {
@@ -128,6 +172,78 @@ struct DownloadAlertItem: Identifiable {
     let id = UUID()
     let title: String
     let message: String
+}
+
+// MARK: - Page background
+
+#if os(iOS)
+extension UIColor {
+    /// Background of the app's pages: very dark gray instead of black in dark mode, and
+    /// `light` in light mode.
+    static func page(light: UIColor) -> UIColor {
+        UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.06, alpha: 1) : light }
+    }
+}
+#endif
+
+extension View {
+    /// Page background for a tab or a page opened from one. `grouped` is for forms and
+    /// inset lists, which are gray in light mode. Other platforms keep the system's.
+    func pageBackground(grouped: Bool = false) -> some View {
+        #if os(iOS)
+        scrollContentBackground(.hidden)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                Color(uiColor: .page(light: grouped ? .systemGroupedBackground : .systemBackground))
+                    .ignoresSafeArea()
+            }
+        #else
+        self
+        #endif
+    }
+}
+
+// MARK: - Video card background
+
+extension View {
+    /// Rounded surface that sets a video card apart from the page and its neighbors.
+    /// `topRadius` is 0 for cards with a thumbnail across the top, which has square corners.
+    func videoCardBackground(topRadius: CGFloat = 14) -> some View {
+        background {
+            #if os(tvOS)
+            Color.secondary.opacity(0.15)
+            #else
+            Rectangle().fill(.background.secondary)
+            #endif
+        }
+        .clipShape(
+            UnevenRoundedRectangle(
+                topLeadingRadius: topRadius, bottomLeadingRadius: 14, bottomTrailingRadius: 14,
+                topTrailingRadius: topRadius, style: .continuous
+            )
+        )
+    }
+}
+
+// MARK: - Raised icons
+
+extension View {
+    /// Gives an icon depth: a specular highlight along the edge of `shape` and a drop shadow.
+    /// `size` is the width of the icon.
+    func raised(in shape: some InsettableShape, size: CGFloat) -> some View {
+        overlay {
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [.white.opacity(0.55), .white.opacity(0), .white.opacity(0.15)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: max(1, size / 50)
+            )
+        }
+        .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
+        .shadow(color: .black.opacity(0.25), radius: size * 0.08, y: size * 0.05)
+    }
 }
 
 // MARK: - AppSymbol
@@ -199,11 +315,23 @@ enum AppSymbol {
     static let alertsOff = "bell.slash"
     static let warning = "exclamationmark.triangle.fill"
     static let clock = "clock"
+    static let views = "play.fill"
     static let questionCircle = "questionmark.circle"
     static let qrcode = "qrcode"
     static let colorSwatch = "circle.fill"
 
+    // MARK: - Settings pages
+    static let playerSettings = "play.rectangle.fill"
+    static let notificationSettings = "bell.badge.fill"
+    static let dislikeSettings = "hand.thumbsdown.fill"
+    static let interfaceSettings = "paintbrush.fill"
+    static let lock = "lock.fill"
+    static let experimental = "flask.fill"
+    static let info = "info.circle.fill"
+
     // MARK: - People / account
+    static let person = "person.fill"
+    static let addAccount = "person.badge.plus"
     static let personCircle = "person.crop.circle"
     static let personRectangle = "person.crop.rectangle"
     static let personCircleQuestion = "person.crop.circle.badge.questionmark"
@@ -215,4 +343,20 @@ enum AppSymbol {
     static let tvMediabox = "tv.and.mediabox"
     static let tvPlay = "play.tv"
     static let tv = "tv"
+
+    // MARK: - Shorts
+    static let shortsTab = "play.square.stack.fill"
+    static let thumbsUpFill = "hand.thumbsup.fill"
+    static let thumbsDownFill = "hand.thumbsdown.fill"
+    static let commentsFill = "text.bubble.fill"
+    static let shareForward = "arrowshape.turn.up.right.fill"
+    static let ellipsis = "ellipsis"
+    static let playFill = "play.fill"
+    static let autoScroll = "arrow.down.circle"
+    static let description = "text.alignleft"
+    static let saveToPlaylist = "text.badge.plus"
+    static let clearScreen = "rectangle.dashed"
+    static let playbackSpeed = "gauge.with.dots.needle.67percent"
+    static let dontRecommendChannel = "person.slash"
+    static let report = "flag"
 }

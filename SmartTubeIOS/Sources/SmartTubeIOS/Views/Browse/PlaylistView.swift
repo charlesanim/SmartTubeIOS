@@ -44,6 +44,7 @@ public struct PlaylistView: View {
                 content
             }
         }
+        .pageBackground()
         .navigationTitle(title)
         .playlistEditor($playlistEdit) { change in
             switch change {
@@ -176,7 +177,6 @@ public struct PlaylistView: View {
                             }
                             .onAppear { vm.loadMoreIfNeeded(lastVideo: video) }
                         #endif
-                        Divider().padding(.horizontal)
                     }
                     if vm.isLoading {
                         ProgressView().frame(maxWidth: .infinity).padding()
@@ -254,7 +254,7 @@ public struct PlaylistView: View {
                     }
                 }
                 .id(isLandscapeLayout)  // reset on column-count change — see VideoGridSection (#82)
-                .padding(.horizontal)
+                .videoGridMargins(store.settings, landscape: isLandscapeLayout)
                 .padding(.vertical, 8)
                 #endif
                 if vm.isLoading {

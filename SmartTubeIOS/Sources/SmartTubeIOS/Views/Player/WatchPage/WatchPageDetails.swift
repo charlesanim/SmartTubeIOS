@@ -88,7 +88,7 @@ struct WatchPageDetails: View {
 
     private var summaryParts: [String] {
         let likes = votes.map { String(localized: "\($0.likesText) likes", bundle: .module) }
-        return [page?.viewsText ?? video.formattedViewCount, likes, page?.ageText ?? video.publishedTimeText]
+        return [page?.viewsText ?? video.viewCountText, likes, page?.ageText ?? video.publishedTimeText]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
     }

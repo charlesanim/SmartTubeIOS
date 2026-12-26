@@ -32,6 +32,10 @@ struct AppEntry: App {
     @State private var channelDeepLinkConsumed = false
     @State private var queueInjectConsumed = false
     @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+    /// New identity for the Settings window's stack per opening, so its PIN lock re-arms.
+    @State private var settingsWindowVisit = 0
+    #endif
     #if os(iOS)
     @State private var watchLaterAlert: WatchLaterAlert?
     private struct WatchLaterAlert: Identifiable {
@@ -173,6 +177,7 @@ struct AppEntry: App {
                         consumeQueueInjectFromLaunchArgs()
                         consumeDeepLinkFromLaunchArgs()
                         authService.handleForeground()
+                        Task { await authService.refreshIfNeeded() }
                         browseViewModel.refreshIfStale()
                     }
                 }
@@ -184,7 +189,9 @@ struct AppEntry: App {
         .defaultSize(width: 1280, height: 800)
 
         Settings {
-            SettingsView()
+            NavigationStack { SettingsView() }
+                .id(settingsWindowVisit)
+                .onDisappear { settingsWindowVisit += 1 }
                 .environment(authService)
                 .environment(browseViewModel)
                 .environment(settingsStore)
@@ -200,6 +207,9 @@ struct AppEntry: App {
                 .environment(browseViewModel)
                 .environment(settingsStore)
                 .environment(\.innerTubeAPI, api)
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { Task { await authService.refreshIfNeeded() } }
+                }
                 .onChange(of: authService.accessToken, initial: true) { _, newToken in
                     Task {
                         await api.setAuthToken(newToken)
@@ -229,7 +239,7 @@ struct AppEntry: App {
         #else
         WindowGroup {
             if isShortsUITesting {
-                ShortsPlayerView(videos: AppEntry.shortsForUITesting(), startIndex: 0, api: api)
+                ShortsPlayerView(source: .list(AppEntry.shortsForUITesting(), startIndex: 0), api: api)
                     .environment(authService)
                     .environment(settingsStore)
                     .environment(\.innerTubeAPI, api)
@@ -305,6 +315,7 @@ struct AppEntry: App {
                             consumeQueueInjectFromLaunchArgs()
                             consumeBotGuardProbeFromLaunchArgs()
                             authService.handleForeground()
+                            Task { await authService.refreshIfNeeded() }
                             browseViewModel.refreshIfStale()
                             consumePendingRSSFeedURL()
                             #if os(iOS)
