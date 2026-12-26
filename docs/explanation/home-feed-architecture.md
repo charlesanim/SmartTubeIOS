@@ -201,7 +201,7 @@ let gridVideos = vm.videoGroups
    - Shorts appear as individual items mixed within regular video rows
    
 2. **Shorts section** (`fetchShorts`) returns the Shorts feed of the account
-   - Parsed in `InnerTubeAPI+ShortsFeed.swift`, which leaves out ads and requests each title separately
+   - Parsed in `InnerTubeAPI+Shorts.swift`, which leaves out ads and requests each title separately
    - Videos have `isShort: true`
 
 3. **Settings** (`AppSettings.hideShorts`):

@@ -37,15 +37,20 @@ final class ImageStore {
     private struct Loaded: @unchecked Sendable {
         var image: CGImage?
         var bytes = 0
+        /// When the picture was downloaded.
+        var created = Date()
         var isMissing = false
     }
 
     static let megabyte = 1024 * 1024
+    private static let liveMaxAge: TimeInterval = 600
 
     private let memory = NSCache<NSURL, CGImage>()
     private var loads: [URL: Task<Loaded, Never>] = [:]
     /// Pictures the server does not have, so they are not asked for again until a relaunch.
     private var missing: Set<URL> = []
+    /// When the pictures of live streams in memory were downloaded, as those go out of date.
+    private var liveCreated: [URL: Date] = [:]
     /// What is on disk, least recently used first.
     private var files: [File] = []
 
@@ -91,13 +96,18 @@ final class ImageStore {
 
     /// The picture, downloaded if needed. Simultaneous callers share one download.
     func load(_ url: URL) async -> CGImage? {
-        if let image = imageInMemory(url) { return image }
+        // The picture of a live stream changes while it runs.
+        let isLive = url.lastPathComponent.contains("_live")
+        let maxAge = isLive ? min(maxAge, Self.liveMaxAge) : maxAge
+        if let image = imageInMemory(url) {
+            guard isLive, let created = liveCreated[url], Date().timeIntervalSince(created) >= maxAge else {
+                return image
+            }
+        }
         if missing.contains(url) { return nil }
-        if let load = loads[url] { return await load.value.image }
+        if let load = loads[url] { return image(from: await load.value, for: url) }
 
         let file = file(for: url)
-        // The picture of a live stream changes while it runs.
-        let maxAge = url.lastPathComponent.contains("_live") ? min(maxAge, 600) : maxAge
         let load = Task { [maxPixels, download] in
             await Self.load(url, file: file, maxPixels: maxPixels, maxAge: maxAge, download: download)
         }
@@ -105,11 +115,18 @@ final class ImageStore {
         let loaded = await load.value
         loads[url] = nil
         if loaded.isMissing { missing.insert(url) }
-        guard let image = loaded.image else { return nil }
+        guard let image = loaded.image else { return self.image(from: loaded, for: url) }
         remember(image, for: url)
+        if isLive { liveCreated[url] = loaded.created }
         markUsed(file, bytes: loaded.bytes)
         deleteLeastRecentlyUsed()
         return image
+    }
+
+    /// The loaded picture, or the one in memory if the download failed. The disk may have no
+    /// copy, as with the limit set to 0.
+    private func image(from loaded: Loaded, for url: URL) -> CGImage? {
+        loaded.image ?? (loaded.isMissing ? nil : imageInMemory(url))
     }
 
     func isOnDisk(_ url: URL) -> Bool {
@@ -124,6 +141,7 @@ final class ImageStore {
         for file in files { try? FileManager.default.removeItem(at: file.url) }
         files = []
         missing = []
+        liveCreated = [:]
         memory.removeAllObjects()
     }
 
@@ -158,7 +176,9 @@ final class ImageStore {
         _ url: URL, file: URL, maxPixels: Int, maxAge: TimeInterval, download: @Sendable (URL) async -> Download
     ) async -> Loaded {
         let created = (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate
-        let saved = read(file, maxPixels: maxPixels).map { Loaded(image: $0.image, bytes: $0.bytes) }
+        let saved = read(file, maxPixels: maxPixels).map {
+            Loaded(image: $0.image, bytes: $0.bytes, created: created ?? Date())
+        }
         if let saved, let created, Date().timeIntervalSince(created) < maxAge { return saved }
 
         switch await download(url) {

@@ -208,8 +208,11 @@ extension ShortsPlayerView {
 
                 if metadata.channelId != nil {
                     Button {
+                        let isSameAccount = sameAccountCheck()
                         Task {
-                            await feed.toggleSubscription(videoId: metadata.videoId, signedIn: authService.isSignedIn)
+                            await feed.toggleSubscription(
+                                videoId: metadata.videoId, signedIn: authService.isSignedIn,
+                                isSameAccount: isSameAccount)
                         }
                     } label: {
                         Text(metadata.isSubscribed ? "Subscribed" : "Subscribe")
@@ -259,7 +262,10 @@ extension ShortsPlayerView {
                 accessibilityLabel: metadata.likeStatus == .like ? "Remove like" : "Like",
                 id: AccessibilityID.Shorts.likeButton
             ) {
-                requireSignIn { await feed.toggleLike(videoId: metadata.videoId) }
+                let isSameAccount = sameAccountCheck()
+                requireSignIn {
+                    await feed.toggleLike(videoId: metadata.videoId, isSameAccount: isSameAccount)
+                }
             }
             railButton(
                 symbol: metadata.likeStatus == .dislike ? AppSymbol.thumbsDownFill : AppSymbol.thumbsDown,
@@ -267,7 +273,10 @@ extension ShortsPlayerView {
                 accessibilityLabel: metadata.likeStatus == .dislike ? "Remove dislike" : "Dislike",
                 id: AccessibilityID.Shorts.dislikeButton
             ) {
-                requireSignIn { await feed.toggleDislike(videoId: metadata.videoId) }
+                let isSameAccount = sameAccountCheck()
+                requireSignIn {
+                    await feed.toggleDislike(videoId: metadata.videoId, isSameAccount: isSameAccount)
+                }
             }
             railButton(
                 symbol: AppSymbol.commentsFill,
@@ -364,6 +373,14 @@ extension ShortsPlayerView {
         .accessibilityValue("\(Int(playbackProgress * 100)) percent")
         .accessibilityIdentifier(AccessibilityID.Shorts.progressBar)
         .shortsInteractiveRegion()
+    }
+
+    /// Whether the account active now still is when the returned closure is called.
+    private func sameAccountCheck() -> @MainActor () -> Bool {
+        let auth = authService
+        let session = auth.accountSession
+        let pageId = auth.activePageId
+        return { auth.accountSession == session && auth.activePageId == pageId }
     }
 
     private var playbackProgress: Double {

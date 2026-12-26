@@ -51,7 +51,7 @@ struct ShortsMoreSheet: View {
                 .tint(.green)
                 .accessibilityIdentifier(AccessibilityID.Shorts.captionsAction)
                 Picker(selection: $store.settings.playbackSpeed) {
-                    ForEach(AppSettings.availableSpeeds, id: \.self) { speed in
+                    ForEach(AppSettings.availableSpeeds(including: store.settings.playbackSpeed), id: \.self) { speed in
                         Text(Self.speedLabel(speed)).tag(speed)
                     }
                 } label: {
