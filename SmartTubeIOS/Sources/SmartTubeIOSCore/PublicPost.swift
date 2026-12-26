@@ -8,6 +8,8 @@ private let postLog = Logger(subsystem: appSubsystem, category: "InnerTube")
 /// Why a comment or chat message was not published.
 public enum PublicPostError: Error, Equatable, Sendable {
     case signedOut
+    /// Another account or channel became active after the user started writing.
+    case accountChanged
     /// The request never reached YouTube.
     case offline
     /// YouTube refused it, with its reason or the HTTP status if there was one.

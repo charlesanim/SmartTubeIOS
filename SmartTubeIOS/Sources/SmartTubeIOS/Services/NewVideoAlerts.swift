@@ -156,6 +156,7 @@ public final class NewVideoAlerts {
     private func post(_ alerts: [NewVideoAlertContent], generation: Int) async {
         guard !alerts.isEmpty else { return }
         let thumbnails = await Self.downloadThumbnails(for: alerts)
+        var notShown: [String] = []
         for alert in alerts {
             guard generation == self.generation else { return }
             let content = UNMutableNotificationContent()
@@ -174,8 +175,10 @@ public final class NewVideoAlerts {
                     UNNotificationRequest(identifier: alert.id, content: content, trigger: nil))
             } catch {
                 alertsLog.error("could not post an alert: \(error.localizedDescription, privacy: .public)")
+                notShown += alert.videoIDs
             }
         }
+        if !notShown.isEmpty, generation == self.generation { await NewVideoAlertStore.shared.forget(notShown) }
     }
 
     /// Best effort: an alert whose image is missing or slow goes out without it.

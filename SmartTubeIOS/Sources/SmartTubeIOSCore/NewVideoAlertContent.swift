@@ -12,6 +12,8 @@ public struct NewVideoAlertContent: Equatable, Sendable {
     public let threadID: String
     public let route: SmartTubeRoute
     public let thumbnailURL: URL?
+    /// The new videos it tells about.
+    public let videoIDs: [String]
 
     /// More new videos than this share one last alert.
     static let maxPerCheck = 5
@@ -27,7 +29,8 @@ public struct NewVideoAlertContent: Equatable, Sendable {
                     body: rest == 1 ? "1 more new video" : "\(rest) more new videos",
                     threadID: "new-video-summary",
                     route: .section(.subscriptions),
-                    thumbnailURL: nil
+                    thumbnailURL: nil,
+                    videoIDs: videos.dropFirst(maxPerCheck).map(\.id)
                 ))
         }
         return alerts
@@ -41,7 +44,8 @@ public struct NewVideoAlertContent: Equatable, Sendable {
             threadID: video.channelId ?? video.channelTitle,
             route: .video(id: video.id),
             // Always a JPEG, which notifications can show. The feed's own URL can be WebP.
-            thumbnailURL: video.mqThumbnailURL
+            thumbnailURL: video.mqThumbnailURL,
+            videoIDs: [video.id]
         )
     }
 }

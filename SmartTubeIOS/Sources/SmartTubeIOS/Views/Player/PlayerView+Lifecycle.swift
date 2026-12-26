@@ -110,9 +110,28 @@ extension PlayerView {
         #endif
     }
 
+    /// What the controls on the video get to lay themselves out: the page, without the transcript
+    /// beside the video.
+    private func controlsSize(_ geo: GeometryProxy) -> CGSize {
+        #if os(iOS)
+        CGSize(width: max(geo.size.width - transcriptSideWidth, 0), height: geo.size.height)
+        #else
+        geo.size
+        #endif
+    }
+
+    private func controlsInsets(_ geo: GeometryProxy) -> EdgeInsets {
+        var insets = geo.safeAreaInsets
+        #if os(iOS)
+        // The transcript lies between the video and that edge.
+        if transcriptSideWidth > 0 { insets.trailing = 0 }
+        #endif
+        return insets
+    }
+
     #if os(iOS)
     private func stageInsets(_ geo: GeometryProxy) -> EdgeInsets {
-        usesWatchPage ? EdgeInsets() : geo.safeAreaInsets
+        usesWatchPage ? EdgeInsets() : controlsInsets(geo)
     }
 
     /// The size of the video area. In portrait `geo` measures the whole page.
@@ -122,10 +141,11 @@ extension PlayerView {
                 width: geo.size.width,
                 height: WatchPageLayout.videoHeight(pageSize: geo.size, videoAspect: videoAspect))
         }
-        let insets = geo.safeAreaInsets
+        let size = controlsSize(geo)
+        let insets = controlsInsets(geo)
         return CGSize(
-            width: geo.size.width + insets.leading + insets.trailing,
-            height: geo.size.height + insets.top + insets.bottom)
+            width: size.width + insets.leading + insets.trailing,
+            height: size.height + insets.top + insets.bottom)
     }
 
     /// Takes the touches on the video while the controls are hidden. Apart from `videoStage`, which
@@ -287,7 +307,7 @@ extension PlayerView {
 
             // Custom overlay controls
             if vm.controlsVisible {
-                makeControlsOverlay(size: geo.size, safeAreaInsets: geo.safeAreaInsets)
+                makeControlsOverlay(size: controlsSize(geo), safeAreaInsets: controlsInsets(geo))
                     .ignoresSafeArea(edges: stageOverflowEdges)
                     .transition(.opacity)
                     .animation(.easeInOut(duration: 0.25), value: vm.controlsVisible)

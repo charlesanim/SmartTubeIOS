@@ -93,6 +93,9 @@ struct PlaylistEditingTests {
         await #expect(throws: APIError.self) { try await makeAPI().renamePlaylist(playlistId: "PL1", title: "X") }
         PlaylistEditStub.response = (403, "{}")
         await #expect(throws: APIError.self) { try await makeAPI().renamePlaylist(playlistId: "PL1", title: "X") }
+        PlaylistEditStub.response = (200, #"{"error": {"code": 400}}"#)
+        await #expect(throws: APIError.self) { try await makeAPI().renamePlaylist(playlistId: "PL1", title: "X") }
+        await #expect(throws: APIError.self) { try await makeAPI().deletePlaylist(playlistId: "PL1") }
     }
 
     @Test("Deleting names only that playlist")
@@ -169,5 +172,26 @@ struct PlaylistSectionChangeTests {
 
         vm.applyPlaylistChange(.deleted(id: "PL2"))
         #expect(cards(vm) == ["WL Watch Later", "PL1 Uno"])
+    }
+
+    @Test("The first playlist shows in an empty section")
+    func firstPlaylist() async {
+        let vm = BrowseViewModel(api: MockInnerTubeAPI())
+        vm.select(section: BrowseSection(type: .playlists))
+        for _ in 0..<100_000 where vm.isLoading { await Task.yield() }
+        vm.applyPlaylistChange(.renamed(id: "PL1", title: "Uno"))
+        #expect(cards(vm).isEmpty)
+
+        vm.applyPlaylistChange(.created(PlaylistInfo(id: "PL1", title: "One", videoCount: 0)))
+        #expect(cards(vm) == ["PL1 One"])
+        #expect(!vm.isAuthRequired)
+    }
+
+    @Test("Another account or channel is another posting identity")
+    func postingIdentity() {
+        let identity = PostingIdentity(account: 1, pageId: nil)
+        #expect(identity == PostingIdentity(account: 1, pageId: nil))
+        #expect(identity != PostingIdentity(account: 2, pageId: nil))
+        #expect(identity != PostingIdentity(account: 1, pageId: "brand"))
     }
 }

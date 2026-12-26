@@ -138,9 +138,11 @@ public final class BrowseViewModel {
 
     /// Updates the Playlists section after the user created, renamed or deleted one.
     func applyPlaylistChange(_ change: PlaylistChange) {
-        guard currentSection.type == .playlists, !videoGroups.isEmpty else { return }
+        guard currentSection.type == .playlists else { return }
         switch change {
         case .created(let playlist):
+            if videoGroups.isEmpty { videoGroups = [VideoGroup(title: "Playlists", videos: [])] }
+            isAuthRequired = false
             guard !videoGroups[0].videos.contains(where: { $0.id == playlist.id }) else { return }
             // Below Watch Later, which leads the list.
             let index = videoGroups[0].videos.first?.id == "WL" ? 1 : 0

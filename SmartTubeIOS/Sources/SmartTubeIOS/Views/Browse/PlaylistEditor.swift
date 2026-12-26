@@ -21,11 +21,14 @@ private struct PlaylistEditor: ViewModifier {
 
     @Environment(\.innerTubeAPI) private var api
     @State private var name = ""
+    /// Who was signed in when the edit started.
+    @State private var identity: PostingIdentity?
     @State private var errorMessage: String?
 
     func body(content: Content) -> some View {
         content
             .onChange(of: edit) { _, edit in
+                if edit != nil { identity = .current }
                 switch edit {
                 case .create: name = ""
                 case .rename(_, let title): name = title
@@ -84,6 +87,11 @@ private struct PlaylistEditor: ViewModifier {
 
     private func submit(_ edit: PlaylistEdit) {
         let title = trimmedName
+        let identity = identity
+        guard identity == .current else {
+            errorMessage = String(localized: "You switched accounts, so nothing was changed.", bundle: .module)
+            return
+        }
         Task {
             do {
                 let change: PlaylistChange
@@ -99,7 +107,8 @@ private struct PlaylistEditor: ViewModifier {
                     try await api.deletePlaylist(playlistId: id)
                     change = .deleted(id: id)
                 }
-                change.post()
+                // The open lists belong to another account now.
+                if identity == .current { change.post() }
                 onCompleted(change)
             } catch {
                 errorMessage = error.localizedDescription

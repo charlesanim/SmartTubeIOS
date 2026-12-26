@@ -33,6 +33,15 @@ struct NewVideoAlertTests {
 
     // MARK: Store
 
+    @Test("A video whose alert failed is new again")
+    func failedAlert() async {
+        let store = makeStore()
+        _ = await check(store, [makeVideo("old")])
+        #expect(await check(store, [makeVideo("new"), makeVideo("old")], after: 60) == ["new"])
+        await store.forget(["new"])
+        #expect(await check(store, [makeVideo("new"), makeVideo("old")], after: 120) == ["new"])
+    }
+
     @Test("The first check only sets the baseline")
     func baseline() async {
         let store = makeStore()

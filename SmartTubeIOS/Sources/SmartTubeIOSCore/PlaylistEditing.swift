@@ -63,9 +63,7 @@ extension InnerTubeAPI {
         var body = makeBody(client: tvClientContext)
         body["playlistId"] = playlistId
         body["actions"] = [["action": "ACTION_SET_PLAYLIST_NAME", "playlistName": title]]
-        let response = try await postPlaylistChange(endpoint: "browse/edit_playlist", body: body)
-        // A refused edit can still answer HTTP 200.
-        if response["status"] as? String == "STATUS_FAILED" { throw Self.playlistChangeRefused }
+        try await postPlaylistChange(endpoint: "browse/edit_playlist", body: body)
         tubeLog.notice("renamePlaylist playlistId=\(playlistId, privacy: .public)")
     }
 
@@ -74,16 +72,20 @@ extension InnerTubeAPI {
         guard authToken != nil else { throw APIError.notAuthenticated }
         var body = makeBody(client: tvClientContext)
         body["playlistId"] = playlistId
-        _ = try await postPlaylistChange(endpoint: "playlist/delete", body: body)
+        try await postPlaylistChange(endpoint: "playlist/delete", body: body)
         tubeLog.notice("deletePlaylist playlistId=\(playlistId, privacy: .public)")
     }
 
     private static let playlistChangeRefused = APIError.unavailable(
         "YouTube refused the change. You can only rename or delete playlists you created.")
 
-    private func postPlaylistChange(endpoint: String, body: [String: Any]) async throws -> [String: Any] {
+    private func postPlaylistChange(endpoint: String, body: [String: Any]) async throws {
         do {
-            return try await postTV(endpoint: endpoint, body: body)
+            let response = try await postTV(endpoint: endpoint, body: body)
+            // A refused change can still answer HTTP 200.
+            if response["error"] != nil || response["status"] as? String == "STATUS_FAILED" {
+                throw Self.playlistChangeRefused
+            }
         } catch APIError.httpError(let code) where [400, 403, 404].contains(code) {
             throw Self.playlistChangeRefused
         }

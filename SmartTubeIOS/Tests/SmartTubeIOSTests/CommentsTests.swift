@@ -327,6 +327,11 @@ struct CommentsControllerTests {
         await api.add(CommentPage(comments: [mine, old], nextToken: nil), for: "new")
         try await controller.post("hello", videoId: "v")
         #expect(controller.comments.map(\.id) == ["real", "1"])
+
+        // The same text again: the first comment doesn't prove that the second one was posted.
+        await #expect(throws: PublicPostError.unconfirmed(detail: "HTTP 503")) {
+            try await controller.post("hello", videoId: "v")
+        }
     }
 
     @Test("A refused comment is not shown")

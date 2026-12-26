@@ -139,7 +139,9 @@ public struct LibraryView: View {
                     segmentSignInPrompt
                 } else if browseVM.isLoading && browseVM.videoGroups.flatMap({ $0.videos }).isEmpty {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if browseVM.videoGroups.flatMap({ $0.videos }).isEmpty && !browseVM.isLoading {
+                } else if selectedSection != .playlists, !browseVM.isLoading,
+                    browseVM.videoGroups.flatMap({ $0.videos }).isEmpty
+                {
                     emptyLibraryView
                 } else {
                     let applyHideShorts = store.settings.hideShorts && selectedSection != .history

@@ -167,11 +167,12 @@ final class CommentsController {
     /// Publishes a comment and shows it first. Throws `PublicPostError`.
     func post(_ text: String, videoId: String) async throws {
         let posted: Comment
+        let known = Set(comments.map(\.id))
         do {
             posted = try await api.postComment(text, videoId: videoId) ?? ownComment(text)
         } catch PublicPostError.unconfirmed(let detail) {
             logError("comment not confirmed: \(detail)")
-            guard let found = await findNewComment(text, videoId: videoId) else {
+            guard let found = await findNewComment(text, videoId: videoId, known: known) else {
                 throw PublicPostError.unconfirmed(detail: detail)
             }
             posted = found
@@ -191,16 +192,18 @@ final class CommentsController {
         replies[threadId] = thread
     }
 
-    /// Looks among the newest comments for one with this text that is less than a minute old.
-    private func findNewComment(_ text: String, videoId: String) async -> Comment? {
+    /// Looks among the newest comments for one with this text that is less than a minute old and wasn't
+    /// in the list before. The app doesn't know the user's own handle to compare the author with.
+    private func findNewComment(_ text: String, videoId: String, known: Set<String>) async -> Comment? {
         for _ in 0..<Self.confirmationChecks {
             guard (try? await sleep(Self.confirmationDelay)) != nil else { return nil }
             guard let token = try? await api.fetchCommentTokens(videoId: videoId)[.newest],
                 let page = try? await api.fetchComments(token: token)
             else { continue }
-            if let found = page.comments.first(where: { $0.text == text && $0.publishedTime.contains("second") }) {
-                return found
+            let found = page.comments.first {
+                $0.text == text && $0.publishedTime.contains("second") && !known.contains($0.id)
             }
+            if let found { return found }
         }
         return nil
     }

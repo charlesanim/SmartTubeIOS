@@ -39,15 +39,21 @@ struct VideoZoom: Equatable {
         }
     }
 
-    /// Zooms by `factor` around `point`, measured from the area's top left corner.
-    mutating func pinch(by factor: CGFloat, around point: CGPoint, in area: Area) {
+    /// Zooms by `factor` around `point`, measured from the area's top left corner. `movement` is how far
+    /// the fingers have moved to get there.
+    mutating func pinch(by factor: CGFloat, around point: CGPoint, movedBy movement: CGSize = .zero, in area: Area) {
         let newScale = min(max(scale * factor, 1), Self.maxScale)
         let change = newScale / scale
         let x = point.x - area.size.width / 2
         let y = point.y - area.size.height / 2
+        let previousX = x - movement.width
+        let previousY = y - movement.height
         scale = newScale
         // What is under the fingers stays there.
-        setOffset(CGSize(width: x - (x - offset.width) * change, height: y - (y - offset.height) * change), in: area)
+        setOffset(
+            CGSize(
+                width: x - (previousX - offset.width) * change, height: y - (previousY - offset.height) * change),
+            in: area)
     }
 
     mutating func pan(by translation: CGSize, in area: Area) {

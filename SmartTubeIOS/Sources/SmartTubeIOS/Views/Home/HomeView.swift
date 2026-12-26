@@ -417,7 +417,10 @@ public struct HomeView: View {
         if sectionVM.isLoading && sectionVM.videoGroups.isEmpty {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if sectionVM.videoGroups.isEmpty && !sectionVM.isLoading {
+        } else if sectionVM.videoGroups.isEmpty, !sectionVM.isLoading,
+            // Someone without playlists can still create one there.
+            selectedSection.type != .playlists || !auth.isSignedIn
+        {
             feedEmptyState
         } else {
             feedContent

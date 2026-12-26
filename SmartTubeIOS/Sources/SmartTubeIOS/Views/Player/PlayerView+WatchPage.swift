@@ -47,6 +47,7 @@ extension PlayerView {
                                 .offset(y: WatchPageProgressBar.touchHeight / 2)
                         }
                     }
+                    .padding(.trailing, transcriptSideWidth)
                     // The progress bar reaches over the page.
                     .zIndex(1)
                 if usesWatchPage { watchPage }

@@ -107,6 +107,12 @@ public actor NewVideoAlertStore: UserDefaultsBackedStore {
         persist()
     }
 
+    /// Makes videos new again whose alert could not be shown, so that the next check returns them.
+    public func forget(_ ids: [String]) {
+        state.seenIDs.removeAll { ids.contains($0) }
+        persist()
+    }
+
     /// Forgets everything. The next check sets a new baseline.
     public func reset() {
         state = State()

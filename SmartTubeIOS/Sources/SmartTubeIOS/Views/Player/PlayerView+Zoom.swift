@@ -24,8 +24,7 @@ extension PlayerView {
     func handlePinch(_ pinch: PlayerSwipeGestureOverlay.Pinch) {
         let area = zoomArea(pinch.areaSize)
         var zoom = videoZoom
-        zoom.pinch(by: pinch.scaleChange, around: pinch.location, in: area)
-        zoom.pan(by: pinch.translation, in: area)
+        zoom.pinch(by: pinch.scaleChange, around: pinch.location, movedBy: pinch.translation, in: area)
         videoZoom = zoom
     }
 

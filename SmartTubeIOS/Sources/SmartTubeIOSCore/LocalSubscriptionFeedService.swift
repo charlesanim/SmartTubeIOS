@@ -183,7 +183,14 @@ public struct LocalSubscriptionFeedService: Sendable {
     private static func fetchViaInnerTube(channel: LocalChannel, api: any InnerTubeAPIProtocol) async -> [Video]? {
         do {
             let group = try await api.fetchChannelVideos(channelId: channel.id, continuationToken: nil)
-            return group.videos.isEmpty ? nil : group.videos
+            guard !group.videos.isEmpty else { return nil }
+            // A channel's own page doesn't always repeat the channel on each video.
+            return group.videos.map { video in
+                var video = video
+                if video.channelId == nil { video.channelId = channel.id }
+                if video.channelTitle.isEmpty { video.channelTitle = channel.title }
+                return video
+            }
         } catch {
             return nil
         }

@@ -40,11 +40,6 @@ struct PlaylistPickerSheet: View {
                         systemImage: "exclamationmark.triangle",
                         description: Text(loadErrorMessage)
                     )
-                } else if playlists.isEmpty {
-                    ContentUnavailableView(
-                        String(localized: "No Playlists", bundle: .module),
-                        systemImage: "list.bullet.rectangle"
-                    )
                 } else {
                     List {
                         Button {

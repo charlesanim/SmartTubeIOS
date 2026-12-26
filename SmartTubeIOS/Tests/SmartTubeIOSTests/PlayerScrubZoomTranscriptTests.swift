@@ -152,6 +152,16 @@ struct VideoZoomTests {
         #expect(zoom.offset == CGSize(width: 100, height: 0))
     }
 
+    @Test("What is under moving fingers moves with them")
+    func movingPinch() {
+        var zoom = VideoZoom()
+        zoom.pinch(by: 2, around: CGPoint(x: 200, y: 112.5), in: portrait)
+        zoom.pinch(
+            by: 1.5, around: CGPoint(x: 240, y: 112.5), movedBy: CGSize(width: 40, height: 0), in: portrait)
+        // The centre was under the fingers, which moved 40 to the right.
+        #expect(zoom.offset == CGSize(width: 40, height: 0))
+    }
+
     @Test("The picture's edges can't be dragged into view")
     func panLimits() {
         var zoom = VideoZoom()

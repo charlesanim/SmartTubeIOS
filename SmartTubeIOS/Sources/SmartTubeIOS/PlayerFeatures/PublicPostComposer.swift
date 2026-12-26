@@ -18,6 +18,8 @@ struct PublicPostComposer: View {
     @State private var text: String
     @State private var isPosting = false
     @State private var error: PublicPostError?
+    /// Who was signed in when the composer opened.
+    @State private var identity = PostingIdentity.current
 
     init(
         title: LocalizedStringKey, videoId: String, initialText: String = "", maxLength: Int,
@@ -76,7 +78,9 @@ struct PublicPostComposer: View {
             Text(error.message)
                 .foregroundStyle(.red)
                 .accessibilityIdentifier(AccessibilityID.Composer.errorMessage)
-            if error != .offline, let url = URL(string: "https://www.youtube.com/watch?v=\(videoId)") {
+            if error != .offline, error != .accountChanged,
+                let url = URL(string: "https://www.youtube.com/watch?v=\(videoId)")
+            {
                 Link("Open in YouTube", destination: url)
             }
         }
@@ -84,6 +88,10 @@ struct PublicPostComposer: View {
     }
 
     private func submit() {
+        guard identity == .current else {
+            error = .accountChanged
+            return
+        }
         isPosting = true
         error = nil
         Task {
@@ -105,6 +113,10 @@ extension PublicPostError {
         switch self {
         case .signedOut:
             String(localized: "Sign in to post.", bundle: .module)
+        case .accountChanged:
+            String(
+                localized: "Not posted: you switched accounts. Copy your text, close this and start again.",
+                bundle: .module)
         case .offline:
             String(localized: "Not posted: there is no connection to YouTube.", bundle: .module)
         case .refused(let reason?, _):
