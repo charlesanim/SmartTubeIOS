@@ -366,6 +366,67 @@ struct ShortsFeedViewModelTests {
         #expect(vm.displayMetadata(for: short("a")).likeStatus == LikeStatus.none)
     }
 
+    @Test("Metadata that arrives during a like request that fails keeps its status")
+    func metadataDuringFailingLike() async {
+        let provider = FakeShortsProvider()
+        provider.likeShouldFail = true
+        provider.metadataResult = .success(
+            ShortMetadata(videoId: "a", title: "", channelTitle: "", likeStatus: .dislike))
+        let vm = ShortsFeedViewModel(source: .algorithm(seed: short("a")), provider: provider)
+        provider.duringLike = { await vm.loadMetadata(for: "a", signedIn: true) }
+
+        await vm.toggleLike(videoId: "a")
+
+        #expect(vm.metadata["a"]?.likeStatus == .dislike)
+    }
+
+    @Test("Metadata that arrives during a subscribe request that fails keeps its state")
+    func metadataDuringFailingSubscribe() async {
+        let provider = FakeShortsProvider()
+        provider.subscribeShouldFail = true
+        provider.metadataResult = .success(
+            ShortMetadata(videoId: "a", title: "", channelTitle: "@chan", channelId: "UC1", isSubscribed: true))
+        let seed = Video(id: "a", title: "", channelTitle: "@chan", channelId: "UC1", isShort: true)
+        let vm = ShortsFeedViewModel(source: .algorithm(seed: seed), provider: provider)
+        provider.duringSubscribe = { await vm.loadMetadata(for: "a", signedIn: true) }
+
+        await vm.toggleSubscription(videoId: "a", signedIn: true)
+
+        #expect(vm.metadata["a"]?.isSubscribed == true)
+    }
+
+    @Test("Taps that return to the choice of a failed request are sent again")
+    func tapsBackDuringFailingLike() async {
+        let provider = FakeShortsProvider()
+        provider.likeShouldFail = true
+        let vm = ShortsFeedViewModel(source: .algorithm(seed: short("a")), provider: provider)
+        provider.duringLike = {
+            provider.duringLike = nil
+            await vm.toggleDislike(videoId: "a")
+            await vm.toggleLike(videoId: "a")
+        }
+
+        await vm.toggleLike(videoId: "a")
+
+        #expect(provider.likeCalls == ["like", "like"])
+        #expect(vm.displayMetadata(for: short("a")).likeStatus == LikeStatus.none)
+    }
+
+    @Test("A tap waiting for a request isn't sent once another account is active")
+    func accountSwitchStopsWaitingTap() async {
+        let provider = FakeShortsProvider()
+        let vm = ShortsFeedViewModel(source: .algorithm(seed: short("a")), provider: provider)
+        var account = 1
+        provider.duringLike = {
+            await vm.toggleLike(videoId: "a")
+            account = 2
+        }
+
+        await vm.toggleLike(videoId: "a", isSameAccount: { account == 1 })
+
+        #expect(provider.likeCalls == ["like"])
+    }
+
     /// Before the metadata arrives the channel may already be subscribed, so a failure of the
     /// first request doesn't make the unsubscribe unnecessary.
     @Test("A second tap during a subscribe request is sent after it, also when it fails")
