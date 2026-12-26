@@ -9,7 +9,16 @@ import SwiftUI
 struct LiveChatOverlayView: View {
     let chat: LiveChatController
     let videoId: String
+    /// Whether the viewer may write; false when signed out and in incognito.
+    let canPost: Bool
     let onDismiss: () -> Void
+
+    /// The chat that the open composer writes in. The player may move on to another video meanwhile.
+    private struct Draft: Identifiable {
+        let id = UUID()
+        let videoId: String
+    }
+    @State private var draft: Draft?
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -51,6 +60,11 @@ struct LiveChatOverlayView: View {
             }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if canPost, chat.canSend {
+                Divider()
+                PublicPostButton(title: "Say something…") { draft = Draft(videoId: videoId) }
+                    .accessibilityIdentifier(AccessibilityID.LiveChat.composeButton)
+            }
         }
         .frame(maxWidth: 480, maxHeight: 320)
         .background(.regularMaterial)
@@ -61,6 +75,11 @@ struct LiveChatOverlayView: View {
         .accessibilityIdentifier(AccessibilityID.LiveChat.overlay)
         .task(id: followedVideoId) {
             if let followedVideoId { await chat.run(videoId: followedVideoId) }
+        }
+        .sheet(item: $draft) { draft in
+            PublicPostComposer(
+                title: "Live Chat", videoId: draft.videoId, maxLength: LiveChatController.maxMessageLength
+            ) { try await chat.send($0, videoId: draft.videoId) }
         }
     }
 

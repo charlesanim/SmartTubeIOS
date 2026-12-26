@@ -4,51 +4,173 @@ import SmartTubeIOSCore
 // MARK: - Comments
 //
 // Shared between PlaybackViewModel (standard player) and TOSPlayerViewModel
-// (TOS player) — both fetched top-level comments via InnerTubeAPI with an
-// identical "skip if already loaded or in flight" guard. `videoId` is
-// supplied per call so each adapter can keep its own video-id resolution
-// (`(vm.playerInfo?.video ?? video).id` vs. `self.videoId`).
+// (TOS player). `videoId` is supplied to `load` so each adapter can keep its own
+// video-id resolution (`(vm.playerInfo?.video ?? video).id` vs. `self.videoId`).
 
-/// Fetches and caches top-level comments for a video.
+/// Fetches a video's comments and their replies batch by batch, and publishes new ones.
 @MainActor
 @Observable
 final class CommentsController {
 
-    private(set) var comments: [Comment] = []
-    private(set) var isLoading = false
+    /// The replies to one comment, as far as they are loaded.
+    struct Replies: Equatable {
+        fileprivate(set) var comments: [Comment] = []
+        fileprivate(set) var nextToken: String?
+        fileprivate(set) var isLoading = false
+        fileprivate(set) var loadFailed = false
+        fileprivate(set) var isExpanded = false
+    }
 
+    private(set) var comments: [Comment] = []
+    private(set) var sort = CommentSort.top
+    private(set) var isLoading = false
+    /// The last batch, first or later, didn't arrive.
+    private(set) var loadFailed = false
+    private(set) var nextToken: String?
+    /// By the ID of the comment they answer.
+    private(set) var replies: [String: Replies] = [:]
     /// The video `comments` belongs to. The standard player keeps one controller across videos.
-    private var loadedVideoId: String?
+    private(set) var videoId: String?
+
+    /// How to open the comments in each order. Empty until loaded, and when comments are turned off.
+    private var tokens: [CommentSort: String] = [:]
+    /// Goes up when the list starts over, after which older answers no longer belong in it.
+    @ObservationIgnored private var generation = 0
+    /// The latest fetch; tests await it.
     @ObservationIgnored private(set) var loadTask: Task<Void, Never>?
 
-    private let api: InnerTubeAPI
+    private let api: any CommentsService
     private let logError: (String) -> Void
 
-    init(api: InnerTubeAPI, logError: @escaping (String) -> Void = { _ in }) {
+    init(api: any CommentsService, logError: @escaping (String) -> Void = { _ in }) {
         self.api = api
         self.logError = logError
     }
 
-    /// Fetches top-level comments for `videoId`. No-op if already loaded or in flight.
+    var canSort: Bool { tokens.count > 1 }
+    var areCommentsOn: Bool { !tokens.isEmpty }
+
+    // MARK: - Comments
+
+    /// Fetches the first comments for `videoId`. No-op if already loaded or in flight.
     func load(videoId: String) {
-        if loadedVideoId != videoId {
-            loadTask?.cancel()
-            comments = []
-            isLoading = false
-            loadedVideoId = videoId
+        if self.videoId != videoId {
+            self.videoId = videoId
+            tokens = [:]
+            sort = .top
+            startOver()
         }
         guard comments.isEmpty, !isLoading else { return }
+        loadMore()
+    }
+
+    func setSort(_ sort: CommentSort) {
+        guard sort != self.sort, tokens[sort] != nil else { return }
+        self.sort = sort
+        startOver()
+        loadMore()
+    }
+
+    /// Fetches the next batch, or the first one. Also retries after a failure.
+    func loadMore() {
+        guard let videoId, !isLoading, comments.isEmpty || nextToken != nil else { return }
         isLoading = true
+        loadFailed = false
+        let generation = generation
         loadTask = Task {
             do {
-                let fetched = try await api.fetchComments(videoId: videoId)
-                guard !Task.isCancelled else { return }
-                comments = fetched
+                var token = nextToken ?? tokens[sort]
+                if token == nil {
+                    let tokens = try await api.fetchCommentTokens(videoId: videoId)
+                    guard generation == self.generation else { return }
+                    self.tokens = tokens
+                    token = tokens[sort]
+                }
+                if let token {
+                    let page = try await api.fetchComments(token: token)
+                    guard generation == self.generation else { return }
+                    append(page.comments, to: &comments)
+                    nextToken = page.nextToken
+                }
             } catch {
-                guard !Task.isCancelled else { return }
-                logError("fetchComments failed: \(String(describing: error))")
+                guard generation == self.generation else { return }
+                loadFailed = true
+                logError("loading comments failed: \(String(describing: error))")
             }
             isLoading = false
         }
+    }
+
+    private func startOver() {
+        generation += 1
+        loadTask?.cancel()
+        comments = []
+        replies = [:]
+        nextToken = nil
+        isLoading = false
+        loadFailed = false
+    }
+
+    // MARK: - Replies
+
+    func toggleReplies(to comment: Comment) {
+        var thread = replies[comment.id] ?? Replies(nextToken: comment.repliesToken)
+        thread.isExpanded.toggle()
+        replies[comment.id] = thread
+        if thread.isExpanded, thread.comments.isEmpty { loadMoreReplies(to: comment) }
+    }
+
+    /// Fetches the next replies. Also retries after a failure.
+    func loadMoreReplies(to comment: Comment) {
+        guard let thread = replies[comment.id], !thread.isLoading, let token = thread.nextToken else { return }
+        replies[comment.id]?.isLoading = true
+        replies[comment.id]?.loadFailed = false
+        let generation = generation
+        loadTask = Task {
+            do {
+                let page = try await api.fetchComments(token: token)
+                guard generation == self.generation else { return }
+                append(page.comments, to: &replies[comment.id, default: Replies()].comments)
+                replies[comment.id]?.nextToken = page.nextToken
+            } catch {
+                guard generation == self.generation else { return }
+                replies[comment.id]?.loadFailed = true
+                logError("loading replies failed: \(String(describing: error))")
+            }
+            replies[comment.id]?.isLoading = false
+        }
+    }
+
+    /// Batches can overlap when comments arrive in between.
+    private func append(_ new: [Comment], to list: inout [Comment]) {
+        var known = Set(list.map(\.id))
+        list += new.filter { known.insert($0.id).inserted }
+    }
+
+    // MARK: - Posting
+
+    /// Publishes a comment and shows it first. Throws `PublicPostError`.
+    func post(_ text: String, videoId: String) async throws {
+        let posted = try await api.postComment(text, videoId: videoId) ?? ownComment(text)
+        guard videoId == self.videoId else { return }
+        comments.insert(posted, at: 0)
+    }
+
+    /// Publishes a reply in the thread of `comment`, which may be a reply itself. Throws `PublicPostError`.
+    func reply(_ text: String, to comment: Comment, videoId: String) async throws {
+        let threadId = comment.threadId
+        let posted = try await api.postReply(text, videoId: videoId, threadId: threadId) ?? ownComment(text)
+        guard videoId == self.videoId, let parent = comments.first(where: { $0.id == threadId }) else { return }
+        var thread = replies[threadId] ?? Replies(nextToken: parent.repliesToken)
+        thread.comments.append(posted)
+        thread.isExpanded = true
+        replies[threadId] = thread
+    }
+
+    /// Stands in for a published comment that YouTube confirmed but didn't send back.
+    private func ownComment(_ text: String) -> Comment {
+        Comment(
+            id: UUID().uuidString, author: String(localized: "You", bundle: .module), text: text,
+            publishedTime: String(localized: "Just now", bundle: .module))
     }
 }

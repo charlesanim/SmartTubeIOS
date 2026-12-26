@@ -361,7 +361,9 @@ public struct TOSPlayerView: View {
                     // MARK: Live chat (triggered from moreButton)
                     if showLiveChat {
                         LiveChatOverlayView(
-                            chat: vm.liveChat, videoId: vm.videoId, onDismiss: { showLiveChat = false }
+                            chat: vm.liveChat, videoId: vm.videoId,
+                            canPost: authService.isSignedIn && !vm.isIncognito,
+                            onDismiss: { showLiveChat = false }
                         )
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .animation(.easeOut(duration: 0.2), value: showLiveChat)
@@ -908,8 +910,8 @@ public struct TOSPlayerView: View {
     // (focusScope/.onExitCommand) are dropped: TOSPlayerView is `!os(tvOS)`.
     private func commentsOverlay(vm: TOSPlayerViewModel) -> some View {
         CommentsOverlayView(
-            comments: vm.comments.comments,
-            isLoading: vm.comments.isLoading,
+            controller: vm.comments,
+            canPost: authService.isSignedIn && !vm.isIncognito,
             onDismiss: { showCommentsSheet = false },
             accessibilityId: "tosPlayer.commentsOverlay"
         )

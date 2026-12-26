@@ -73,6 +73,21 @@ enum AccessibilityID {
     enum LiveChat {
         static let overlay = "liveChat.overlay"
         static let closeButton = "liveChat.closeButton"
+        static let composeButton = "liveChat.composeButton"
+    }
+
+    enum Comments {
+        static let sortMenu = "comments.sortMenu"
+        static let repliesButton = "comments.repliesButton"
+        static let replyButton = "comments.replyButton"
+        static let addButton = "comments.addButton"
+    }
+
+    enum Composer {
+        static let textField = "composer.textField"
+        static let postButton = "composer.postButton"
+        static let cancelButton = "composer.cancelButton"
+        static let errorMessage = "composer.errorMessage"
     }
 
     enum Transcript {

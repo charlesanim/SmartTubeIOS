@@ -480,7 +480,10 @@ public final class PlaybackViewModel: LocalPlayer {
             api: api,
             logError: { msg in playerLog.error("[likeDislike] \(msg)") }
         )
-        self.comments = CommentsController(api: api)
+        self.comments = CommentsController(
+            api: api,
+            logError: { msg in playerLog.error("[comments] \(msg)") }
+        )
         self.voteCounts = VoteCountsController(
             logError: { msg in playerLog.error("[voteCounts] \(msg)") }
         )

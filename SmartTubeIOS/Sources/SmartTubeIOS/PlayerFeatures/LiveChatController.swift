@@ -7,7 +7,7 @@ import SmartTubeIOSCore
 // player). The panel drives it with `.task`, so closing the panel or leaving the
 // player cancels the polling.
 
-/// Follows a live stream's chat while its panel is open.
+/// Follows a live stream's chat while its panel is open, and writes in it.
 @MainActor
 @Observable
 final class LiveChatController {
@@ -20,6 +20,8 @@ final class LiveChatController {
     }
 
     static let maxMessages = 200
+    /// YouTube's limit for one chat message.
+    static let maxMessageLength = 200
     /// How many message IDs to remember for skipping repeats. A reconnect replays far fewer.
     static let maxSeenIds = 1000
     /// How often to look for a live chat while the requests fail, about four minutes in all.
@@ -41,12 +43,15 @@ final class LiveChatController {
     /// The last video that `checkAvailability` found a live chat for.
     private var availableVideoId: String?
 
-    private let api: any LiveChatFetching
+    /// The chat that `run` follows, once YouTube has said which channel it belongs to.
+    private var target: (videoId: String, channelId: String)?
+
+    private let api: any LiveChatService
     private let sleep: @Sendable (Duration) async throws -> Void
     private let logError: (String) -> Void
 
     init(
-        api: any LiveChatFetching,
+        api: any LiveChatService,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         logError: @escaping (String) -> Void = { _ in }
     ) {
@@ -63,8 +68,8 @@ final class LiveChatController {
         var backoff = LiveChatBackoff()
         for _ in 0..<Self.maxAvailabilityChecks {
             do {
-                let token = try await api.fetchLiveChatToken(videoId: videoId)
-                if token != nil, !Task.isCancelled { availableVideoId = videoId }
+                let session = try await api.fetchLiveChatSession(videoId: videoId)
+                if session != nil, !Task.isCancelled { availableVideoId = videoId }
                 return
             } catch {
                 guard !Task.isCancelled else { return }
@@ -82,16 +87,19 @@ final class LiveChatController {
         seenIds = []
         seenOrder = []
         state = .connecting
+        target = nil
 
         var backoff = LiveChatBackoff()
         while !Task.isCancelled {
             let delay: Duration
             do {
-                guard let token = try await api.fetchLiveChatToken(videoId: videoId) else {
+                guard let session = try await api.fetchLiveChatSession(videoId: videoId) else {
                     if !Task.isCancelled { state = .unavailable }
                     return
                 }
-                let connected = try await follow(token: token, backoff: &backoff)
+                try Task.checkCancellation()
+                target = session.channelId.map { (videoId, $0) }
+                let connected = try await follow(token: session.token, backoff: &backoff)
                 delay = connected ? Self.reconnectDelay : max(Self.reconnectDelay, backoff.nextDelay())
             } catch {
                 guard !Task.isCancelled else { return }
@@ -101,6 +109,17 @@ final class LiveChatController {
             }
             do { try await sleep(delay) } catch { return }
         }
+    }
+
+    var canSend: Bool { state == .live && target != nil }
+
+    /// Publishes `text` in the chat of `videoId`, if `run` still follows it. Throws `PublicPostError`.
+    func send(_ text: String, videoId: String) async throws {
+        guard let target, target.videoId == videoId else { throw PublicPostError.offline }
+        let events = try await api.sendLiveChatMessage(
+            text, videoId: videoId, channelId: target.channelId)
+        // Polling delivers the message again, and skips it then.
+        if self.target?.videoId == videoId { events.forEach(apply) }
     }
 
     /// Runs one chat session. Returns whether it delivered anything before it ended.

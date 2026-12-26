@@ -45,25 +45,57 @@ public struct LiveChatPage: Sendable, Equatable {
     }
 }
 
+/// What it takes to follow a video's live chat and to write in it.
+public struct LiveChatSession: Sendable, Equatable {
+    /// Token for the first poll.
+    public let token: String
+    /// The channel that streams the video; sending needs it.
+    public let channelId: String?
+
+    public init(token: String, channelId: String?) {
+        self.token = token
+        self.channelId = channelId
+    }
+}
+
 /// Seam for the live-chat panel, so tests can supply a fake.
-public protocol LiveChatFetching: Sendable {
-    /// The token that opens the chat of `videoId`, or nil if the video has no live chat now.
-    func fetchLiveChatToken(videoId: String) async throws -> String?
+public protocol LiveChatService: Sendable {
+    /// Nil if the video has no live chat now.
+    func fetchLiveChatSession(videoId: String) async throws -> LiveChatSession?
     func fetchLiveChat(continuation: String) async throws -> LiveChatPage
+    /// Publishes a message under the signed-in account and returns what it changed in the chat.
+    /// Throws `PublicPostError`.
+    func sendLiveChatMessage(_ text: String, videoId: String, channelId: String) async throws -> [LiveChatEvent]
 }
 
 // MARK: - InnerTubeAPI
 
-extension InnerTubeAPI: LiveChatFetching {
+extension InnerTubeAPI: LiveChatService {
 
-    public func fetchLiveChatToken(videoId: String) async throws -> String? {
+    public func fetchLiveChatSession(videoId: String) async throws -> LiveChatSession? {
         var body = makeBody(client: webClientContext)
         body["videoId"] = videoId
-        return LiveChatParser.token(from: try await post(endpoint: "next", body: body))
+        let next = try await post(endpoint: "next", body: body)
+        return LiveChatParser.token(from: next).map {
+            LiveChatSession(token: $0, channelId: parseWatchPageInfo(from: next).channelId)
+        }
     }
 
     public func fetchLiveChat(continuation: String) async throws -> LiveChatPage {
         let body = makeBody(client: webClientContext, continuationToken: continuation)
         return LiveChatParser.page(from: try await post(endpoint: "live_chat/get_live_chat", body: body))
+    }
+
+    public func sendLiveChatMessage(
+        _ text: String, videoId: String, channelId: String
+    ) async throws -> [LiveChatEvent] {
+        let response = try await publish(
+            endpoint: "live_chat/send_message",
+            fields: [
+                "params": PublicPostParams.liveChat(videoId: videoId, channelId: channelId),
+                "clientMessageId": UUID().uuidString,
+                "richMessage": ["textSegments": [["text": text]]],
+            ])
+        return try LiveChatParser.sent(from: response)
     }
 }
