@@ -285,6 +285,115 @@ struct ShortsFeedViewModelTests {
         #expect(vm.videos.first?.channelId == "UC1")
     }
 
+    @Test("Channels blocked earlier are left out of a new feed, except the Short being watched")
+    func blockedChannelsApplyToNewFeeds() async {
+        func video(_ id: String, _ channel: String) -> Video {
+            Video(id: id, title: "", channelTitle: "", channelId: channel, isShort: true)
+        }
+        let provider = FakeShortsProvider()
+        provider.firstPage = .success(
+            ShortsFeedPage(videos: [video("b", "X"), video("c", "Y")], continuation: "C1", isPersonalized: true))
+        provider.morePages["C1"] = ShortsFeedPage(
+            videos: [video("d", "X"), video("e", "Z")], continuation: nil, isPersonalized: true)
+        let vm = ShortsFeedViewModel(source: .algorithm(seed: video("a", "X")), provider: provider)
+
+        vm.hideChannels(["X"], after: 0)
+        await vm.start()
+        await vm.loadMoreIfNeeded(currentIndex: 1)
+
+        #expect(vm.videos.map(\.id) == ["a", "c", "e"])
+    }
+
+    @Test("Don't recommend channel drops that channel's upcoming Shorts and filters later pages")
+    func hideChannel() async {
+        func video(_ id: String, _ channel: String) -> Video {
+            Video(id: id, title: "", channelTitle: "", channelId: channel, isShort: true)
+        }
+        let provider = FakeShortsProvider()
+        provider.firstPage = .success(
+            ShortsFeedPage(
+                videos: [video("a", "X"), video("b", "Y"), video("c", "X"), video("d", "Z")],
+                continuation: "C1", isPersonalized: true))
+        provider.morePages["C1"] = ShortsFeedPage(
+            videos: [video("e", "X"), video("f", "Y")], continuation: nil, isPersonalized: true)
+        let vm = ShortsFeedViewModel(source: .algorithm(seed: nil), provider: provider)
+        await vm.start()
+
+        vm.hideChannel("X", after: 0)
+        #expect(vm.videos.map(\.id) == ["a", "b", "d"])  // the current Short ("a") stays
+
+        await vm.loadMoreIfNeeded(currentIndex: 2)
+        #expect(vm.videos.map(\.id) == ["a", "b", "d", "f"])
+    }
+
+    @Test("A hidden channel's Short without a channel ID is dropped once metadata identifies it")
+    func hideChannelAfterMetadata() async {
+        let provider = FakeShortsProvider()
+        provider.firstPage = .success(
+            ShortsFeedPage(
+                videos: [Video(id: "a", title: "", channelTitle: "", channelId: "X", isShort: true)],
+                continuation: "C1", isPersonalized: true))
+        // Reel sequence entries carry no channel ID.
+        provider.morePages["C1"] = ShortsFeedPage(
+            videos: [short("b"), short("c")], continuation: nil, isPersonalized: true)
+        let vm = ShortsFeedViewModel(source: .algorithm(seed: nil), provider: provider)
+        await vm.start()
+        vm.hideChannel("X", after: 0)
+        await vm.loadMoreIfNeeded(currentIndex: 0)
+        #expect(vm.videos.map(\.id) == ["a", "b", "c"])
+
+        provider.metadataResult = .success(
+            ShortMetadata(videoId: "c", title: "", channelTitle: "", channelId: "X"))
+        await vm.loadMetadata(for: "c", signedIn: true)
+        vm.removeHiddenChannels(after: 1)
+        #expect(vm.videos.map(\.id) == ["a", "b"])
+    }
+
+    @Test("A later page can't bring back a removed Short whose metadata names a hidden channel")
+    func hiddenShortStaysHiddenOnLaterPages() async {
+        let provider = FakeShortsProvider()
+        provider.firstPage = .success(
+            ShortsFeedPage(
+                videos: [Video(id: "a", title: "", channelTitle: "", channelId: "X", isShort: true)],
+                continuation: "C1", isPersonalized: true))
+        provider.morePages["C1"] = ShortsFeedPage(
+            videos: [short("b"), short("c")], continuation: "C2", isPersonalized: true)
+        // The sequence serves "c" again, still without a channel ID.
+        provider.morePages["C2"] = ShortsFeedPage(
+            videos: [short("c"), short("d")], continuation: nil, isPersonalized: true)
+        let vm = ShortsFeedViewModel(source: .algorithm(seed: nil), provider: provider)
+        await vm.start()
+        vm.hideChannel("X", after: 0)
+        await vm.loadMoreIfNeeded(currentIndex: 0)
+        provider.metadataResult = .success(
+            ShortMetadata(videoId: "c", title: "", channelTitle: "", channelId: "X"))
+        await vm.loadMetadata(for: "c", signedIn: true)
+        vm.removeHiddenChannels(after: 1)
+        #expect(vm.videos.map(\.id) == ["a", "b"])
+
+        await vm.loadMoreIfNeeded(currentIndex: 1)
+
+        #expect(vm.videos.map(\.id) == ["a", "b", "d"])
+    }
+
+    @Test("Removing hidden channels keeps the Short being watched")
+    func hideChannelKeepsCurrentShort() async {
+        let provider = FakeShortsProvider()
+        let vm = ShortsFeedViewModel(source: .list([short("a"), short("b")], startIndex: 0), provider: provider)
+        vm.hideChannel("X", after: 0)
+        provider.metadataResult = .success(
+            ShortMetadata(videoId: "b", title: "", channelTitle: "", channelId: "X"))
+        await vm.loadMetadata(for: "b", signedIn: true)
+
+        vm.removeHiddenChannels(after: 1)  // the user already swiped to "b"
+        #expect(vm.videos.map(\.id) == ["a", "b"])
+    }
+}
+
+// MARK: - Likes and subscriptions
+
+extension ShortsFeedViewModelTests {
+
     @Test("Like is optimistic and reverts when the request fails")
     func likeRevertsOnFailure() async {
         let provider = FakeShortsProvider()
@@ -477,109 +586,5 @@ struct ShortsFeedViewModelTests {
             ShortMetadata(videoId: "a", title: "", channelTitle: "@chan", channelId: "UC1", isSubscribed: false))
         await vm.loadMetadata(for: "a", signedIn: true)
         #expect(vm.metadata["a"]?.isSubscribed == true)
-    }
-
-    @Test("Channels blocked earlier are left out of a new feed, except the Short being watched")
-    func blockedChannelsApplyToNewFeeds() async {
-        func video(_ id: String, _ channel: String) -> Video {
-            Video(id: id, title: "", channelTitle: "", channelId: channel, isShort: true)
-        }
-        let provider = FakeShortsProvider()
-        provider.firstPage = .success(
-            ShortsFeedPage(videos: [video("b", "X"), video("c", "Y")], continuation: "C1", isPersonalized: true))
-        provider.morePages["C1"] = ShortsFeedPage(
-            videos: [video("d", "X"), video("e", "Z")], continuation: nil, isPersonalized: true)
-        let vm = ShortsFeedViewModel(source: .algorithm(seed: video("a", "X")), provider: provider)
-
-        vm.hideChannels(["X"], after: 0)
-        await vm.start()
-        await vm.loadMoreIfNeeded(currentIndex: 1)
-
-        #expect(vm.videos.map(\.id) == ["a", "c", "e"])
-    }
-
-    @Test("Don't recommend channel drops that channel's upcoming Shorts and filters later pages")
-    func hideChannel() async {
-        func video(_ id: String, _ channel: String) -> Video {
-            Video(id: id, title: "", channelTitle: "", channelId: channel, isShort: true)
-        }
-        let provider = FakeShortsProvider()
-        provider.firstPage = .success(
-            ShortsFeedPage(
-                videos: [video("a", "X"), video("b", "Y"), video("c", "X"), video("d", "Z")],
-                continuation: "C1", isPersonalized: true))
-        provider.morePages["C1"] = ShortsFeedPage(
-            videos: [video("e", "X"), video("f", "Y")], continuation: nil, isPersonalized: true)
-        let vm = ShortsFeedViewModel(source: .algorithm(seed: nil), provider: provider)
-        await vm.start()
-
-        vm.hideChannel("X", after: 0)
-        #expect(vm.videos.map(\.id) == ["a", "b", "d"])  // the current Short ("a") stays
-
-        await vm.loadMoreIfNeeded(currentIndex: 2)
-        #expect(vm.videos.map(\.id) == ["a", "b", "d", "f"])
-    }
-
-    @Test("A hidden channel's Short without a channel ID is dropped once metadata identifies it")
-    func hideChannelAfterMetadata() async {
-        let provider = FakeShortsProvider()
-        provider.firstPage = .success(
-            ShortsFeedPage(
-                videos: [Video(id: "a", title: "", channelTitle: "", channelId: "X", isShort: true)],
-                continuation: "C1", isPersonalized: true))
-        // Reel sequence entries carry no channel ID.
-        provider.morePages["C1"] = ShortsFeedPage(
-            videos: [short("b"), short("c")], continuation: nil, isPersonalized: true)
-        let vm = ShortsFeedViewModel(source: .algorithm(seed: nil), provider: provider)
-        await vm.start()
-        vm.hideChannel("X", after: 0)
-        await vm.loadMoreIfNeeded(currentIndex: 0)
-        #expect(vm.videos.map(\.id) == ["a", "b", "c"])
-
-        provider.metadataResult = .success(
-            ShortMetadata(videoId: "c", title: "", channelTitle: "", channelId: "X"))
-        await vm.loadMetadata(for: "c", signedIn: true)
-        vm.removeHiddenChannels(after: 1)
-        #expect(vm.videos.map(\.id) == ["a", "b"])
-    }
-
-    @Test("A later page can't bring back a removed Short whose metadata names a hidden channel")
-    func hiddenShortStaysHiddenOnLaterPages() async {
-        let provider = FakeShortsProvider()
-        provider.firstPage = .success(
-            ShortsFeedPage(
-                videos: [Video(id: "a", title: "", channelTitle: "", channelId: "X", isShort: true)],
-                continuation: "C1", isPersonalized: true))
-        provider.morePages["C1"] = ShortsFeedPage(
-            videos: [short("b"), short("c")], continuation: "C2", isPersonalized: true)
-        // The sequence serves "c" again, still without a channel ID.
-        provider.morePages["C2"] = ShortsFeedPage(
-            videos: [short("c"), short("d")], continuation: nil, isPersonalized: true)
-        let vm = ShortsFeedViewModel(source: .algorithm(seed: nil), provider: provider)
-        await vm.start()
-        vm.hideChannel("X", after: 0)
-        await vm.loadMoreIfNeeded(currentIndex: 0)
-        provider.metadataResult = .success(
-            ShortMetadata(videoId: "c", title: "", channelTitle: "", channelId: "X"))
-        await vm.loadMetadata(for: "c", signedIn: true)
-        vm.removeHiddenChannels(after: 1)
-        #expect(vm.videos.map(\.id) == ["a", "b"])
-
-        await vm.loadMoreIfNeeded(currentIndex: 1)
-
-        #expect(vm.videos.map(\.id) == ["a", "b", "d"])
-    }
-
-    @Test("Removing hidden channels keeps the Short being watched")
-    func hideChannelKeepsCurrentShort() async {
-        let provider = FakeShortsProvider()
-        let vm = ShortsFeedViewModel(source: .list([short("a"), short("b")], startIndex: 0), provider: provider)
-        vm.hideChannel("X", after: 0)
-        provider.metadataResult = .success(
-            ShortMetadata(videoId: "b", title: "", channelTitle: "", channelId: "X"))
-        await vm.loadMetadata(for: "b", signedIn: true)
-
-        vm.removeHiddenChannels(after: 1)  // the user already swiped to "b"
-        #expect(vm.videos.map(\.id) == ["a", "b"])
     }
 }
