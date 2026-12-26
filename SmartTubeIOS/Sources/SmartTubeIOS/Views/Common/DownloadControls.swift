@@ -4,14 +4,24 @@ import SwiftUI
 
 // MARK: - DownloadMenuItem
 
-/// The download command for a menu, worded for what it does at the moment.
+/// The download commands for a menu: those that fit what the download does at the moment.
 struct DownloadMenuItem: View {
     let video: Video
     let downloads: VideoDownloadService
     var onSelect: () -> Void = {}
     @State private var store = DownloadStore.shared
 
+    private var isKnown: Bool { store.contains(video.id) || downloads.phase(of: video.id) != nil }
+
     var body: some View {
+        if isKnown {
+            Button {
+                downloads.isShowingList = true
+                onSelect()
+            } label: {
+                Label(String(localized: "Show in Downloads", bundle: .module), systemImage: AppSymbol.library)
+            }
+        }
         if store.contains(video.id) {
             Button(role: .destructive) {
                 store.remove(videoId: video.id)
@@ -39,7 +49,7 @@ struct DownloadMenuItem: View {
 
 // MARK: - DownloadButton
 
-/// Starts a download with one tap, then shows how far it is. After that, a tap offers to undo it.
+/// Starts a download with one tap, then shows how far it is. After that, a tap offers to show or undo it.
 struct DownloadButton: View {
     let video: Video
     let downloads: VideoDownloadService

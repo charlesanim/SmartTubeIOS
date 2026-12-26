@@ -22,6 +22,7 @@ public struct LibraryView: View {
     @State private var queueVideosCount: Int = 0
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
+    @Environment(PlayerStateStore.self) private var playerState
     #endif
     #if os(tvOS)
     @FocusState private var focusedSection: LibrarySection?
@@ -216,6 +217,16 @@ public struct LibraryView: View {
                     type: section.browseSectionType
                 ))
         }
+        #if os(iOS)
+        // Initially too: the library may not have been open yet.
+        .onChange(of: playerState.downloads.isShowingList, initial: true) { _, isShowing in
+            guard isShowing else { return }
+            selectedPlaylist = nil
+            channelDestination = nil
+            selectedSection = .downloads
+            playerState.downloads.isShowingList = false
+        }
+        #endif
         .onChange(of: store.settings.hideMostRelevantSection) { _, _ in
             guard selectedSection == .subscriptions else { return }
             browseVM.reload(

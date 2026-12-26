@@ -41,6 +41,8 @@ public final class VideoDownloadService {
     public private(set) var items: [Item] = []
     /// A short message for the person, to show once.
     public var notice: String?
+    /// Asks the app to show the downloads in the library, which sets it back.
+    public var isShowingList = false
 
     private let api: InnerTubeAPI
     private let store: DownloadStore
@@ -272,7 +274,7 @@ public final class VideoDownloadService {
         try await keep(file, of: job.video, details: job.details ?? job.video)
         items.removeAll { $0.job == id }
         discard(id)
-        notice = String(localized: "Downloaded", bundle: .module)
+        notice = String(localized: "Downloaded. Find it in Library → Downloads.", bundle: .module)
         downloadLog.notice("[download] finished \(job.video.id)")
     }
 

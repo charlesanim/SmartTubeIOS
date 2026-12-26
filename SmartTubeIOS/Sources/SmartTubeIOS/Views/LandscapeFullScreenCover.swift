@@ -240,7 +240,8 @@ private struct LandscapePresenter<Item: Identifiable & Hashable>: UIViewControll
                         else { return }
                         landscapeLog.notice("[LandscapePresenter] dismissPlayerAction fired — dismissing")
                         self?.isTransitioning = true
-                        hc.dismiss(animated: false) { [weak self] in
+                        // Asking `hc` itself would only close a dialog on top of the player, if there is one.
+                        (hc.presentingViewController ?? hc).dismiss(animated: false) { [weak self] in
                             self?.isTransitioning = false
                         }
                     }
@@ -280,7 +281,7 @@ private struct LandscapePresenter<Item: Identifiable & Hashable>: UIViewControll
                 isTransitioning = true
                 hostedVC = nil
                 presentedID = nil
-                hc.dismiss(animated: false) { [weak self] in
+                (hc.presentingViewController ?? hc).dismiss(animated: false) { [weak self] in
                     self?.isTransitioning = false
                 }
             }
