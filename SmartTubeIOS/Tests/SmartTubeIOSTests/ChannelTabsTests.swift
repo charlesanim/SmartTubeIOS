@@ -176,8 +176,9 @@ struct ChannelTabParserTests {
     func pastStream() async throws {
         let json = videoLockup(
             id: "v1", title: "Past", badge: "41:41", rows: [["948K views", "Streamed 9 years ago"]])
-        let video = try #require(try await api.parseVideoGroupForTesting(json, title: nil).videos.first)
-        #expect(video.duration == 41 * 60 + 41)
+        let videos = try await api.parseVideoGroupForTesting(json, title: nil).videos
+        let video = try #require(videos.first)
+        #expect(video.duration == 2_501)  // 41:41
         #expect(video.viewCount == 948_000)
         #expect(video.publishedAt != nil)
         #expect(video.channelTitle.isEmpty, "The only row has the views, not the channel")
@@ -188,7 +189,8 @@ struct ChannelTabParserTests {
     @Test("A stream that is on now is live")
     func liveStream() async throws {
         let json = videoLockup(id: "v1", title: "Now", badge: "LIVE", style: "LIVE", rows: [["2.5K watching"]])
-        let video = try #require(try await api.parseVideoGroupForTesting(json, title: nil).videos.first)
+        let videos = try await api.parseVideoGroupForTesting(json, title: nil).videos
+        let video = try #require(videos.first)
         #expect(video.isLive)
         #expect(video.duration == nil)
         #expect(video.viewCount == 2_500)
@@ -199,7 +201,8 @@ struct ChannelTabParserTests {
         let json = videoLockup(
             id: "v1", title: "Soon", badge: "Upcoming",
             rows: [["13 waiting", "Scheduled for 12/28/26, 3:00\u{202F}AM"]])
-        let video = try #require(try await api.parseVideoGroupForTesting(json, title: nil).videos.first)
+        let videos = try await api.parseVideoGroupForTesting(json, title: nil).videos
+        let video = try #require(videos.first)
         #expect(video.isUpcoming)
         #expect(video.publishedAt != nil)
         #expect(video.viewCount == nil)
@@ -209,7 +212,8 @@ struct ChannelTabParserTests {
     func channelRow() async throws {
         let json = videoLockup(
             id: "v1", title: "Home", badge: "1:00", rows: [["Some Channel"], ["10K views", "2 days ago"]])
-        let video = try #require(try await api.parseVideoGroupForTesting(json, title: nil).videos.first)
+        let videos = try await api.parseVideoGroupForTesting(json, title: nil).videos
+        let video = try #require(videos.first)
         #expect(video.channelTitle == "Some Channel")
         #expect(video.viewCount == 10_000)
     }
@@ -248,7 +252,8 @@ struct ChannelTabParserTests {
 
     @Test("A post has its author, text, date and counts")
     func postBasics() async throws {
-        let post = try #require(await api.parseChannelPosts(from: ["contents": [post(id: "Ugk1")]]).first)
+        let posts = await api.parseChannelPosts(from: ["contents": [post(id: "Ugk1")]])
+        let post = try #require(posts.first)
         #expect(post.id == "Ugk1")
         #expect(post.authorName == "Lofi Girl")
         #expect(post.authorAvatarURL?.scheme == "https")
@@ -270,7 +275,8 @@ struct ChannelTabParserTests {
             link("javascript:alert(1)"),
             ["text": "video", "navigationEndpoint": ["watchEndpoint": ["videoId": "abc"]]],
         ]
-        let post = try #require(await api.parseChannelPosts(from: ["contents": [post(id: "p", runs: runs)]]).first)
+        let posts = await api.parseChannelPosts(from: ["contents": [post(id: "p", runs: runs)]])
+        let post = try #require(posts.first)
         #expect(
             post.text.map { $0.url?.absoluteString } == [
                 "https://vote.example.com/a?b=1", "https://example.com", nil, "https://www.youtube.com/watch?v=abc",

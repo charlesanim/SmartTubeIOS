@@ -222,8 +222,8 @@ extension InnerTubeAPI: ChannelTabsFetching {
             // Avatars come without a scheme.
             let url = URL(string: address.hasPrefix("//") ? "https:\(address)" : address)
         else { return nil }
-        let width = thumbnail["width"] as? Double ?? 1
-        let height = thumbnail["height"] as? Double ?? 1
+        let width = Double(thumbnail["width"] as? Int ?? 1)
+        let height = Double(thumbnail["height"] as? Int ?? 1)
         return ChannelPost.Image(url: url, aspectRatio: width > 0 && height > 0 ? width / height : 1)
     }
 
