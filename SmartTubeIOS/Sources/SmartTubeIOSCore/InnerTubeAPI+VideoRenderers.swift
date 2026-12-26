@@ -819,8 +819,13 @@ extension InnerTubeAPI {
         let metaContentVM = (lockupMeta?["metadata"] as? [String: Any])?["contentMetadataViewModel"] as? [String: Any]
         let metaRows = metaContentVM?["metadataRows"] as? [[String: Any]] ?? []
 
+        // On a channel's own page YouTube leaves the channel out, and the only row has the views
+        // and date.
+        let hasChannelRow = metaRows.count > 1
+        let statsRows = hasChannelRow ? Array(metaRows.dropFirst()) : metaRows
+
         let channelTitle: String = {
-            guard let firstRow = metaRows.first,
+            guard hasChannelRow, let firstRow = metaRows.first,
                 let parts = firstRow["metadataParts"] as? [[String: Any]],
                 let firstPart = parts.first,
                 let text = firstPart["text"] as? [String: Any]
@@ -853,10 +858,19 @@ extension InnerTubeAPI {
                 return nil
             }()
 
-        // thumbnail: contentImage.thumbnailViewModel.image.thumbnails
+        // thumbnail: contentImage.thumbnailViewModel.image.sources (formerly .thumbnails)
         let thumbVM = (lockup["contentImage"] as? [String: Any])?["thumbnailViewModel"] as? [String: Any]
-        let thumbnails = (thumbVM?["image"] as? [String: Any])?["thumbnails"] as? [[String: Any]]
+        let thumbImage = thumbVM?["image"] as? [String: Any]
+        let thumbnails = (thumbImage?["sources"] ?? thumbImage?["thumbnails"]) as? [[String: Any]]
         let thumbURL = thumbnails?.last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
+
+        // The badge over the thumbnail has the duration, or says that the stream is live.
+        let badges = (thumbVM?["overlays"] as? [[String: Any]] ?? [])
+            .compactMap { $0["thumbnailBottomOverlayViewModel"] as? [String: Any] }
+            .flatMap { $0["badges"] as? [[String: Any]] ?? [] }
+            .compactMap { $0["thumbnailBadgeViewModel"] as? [String: Any] }
+        let isLive = badges.contains { $0["badgeStyle"] as? String == "THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE" }
+        let duration = badges.lazy.compactMap { $0["text"] as? String }.compactMap { self.parseDuration($0) }.first
 
         // isShort: only one signal currently (reelWatchEndpoint) — unlike parseVideoRenderer's
         // four signals. GitHub #41 ("Hide Shorts" still leaking through in Home/Subscriptions,
@@ -889,38 +903,36 @@ extension InnerTubeAPI {
             }
         }
 
-        let publishedAt: Date? = {
-            for row in metaRows.dropFirst() {
-                guard let parts = row["metadataParts"] as? [[String: Any]] else { continue }
-                for part in parts {
-                    guard let text = part["text"] as? [String: Any],
-                        let str = text["content"] as? String ?? extractText(text)
-                    else { continue }
-                    if let date = parseRelativeDate(str) { return date }
+        var publishedAt: Date?
+        var publishedTimeText: String?
+        var isUpcoming = false
+        // BUG-011 fix: the view count is in these rows too, as "N views" or a compact count.
+        var viewCount: Int?
+        for row in statsRows {
+            for part in row["metadataParts"] as? [[String: Any]] ?? [] {
+                guard let text = part["text"] as? [String: Any],
+                    let str = text["content"] as? String ?? extractText(text)
+                else { continue }
+                if publishedAt == nil, let date = parseRelativeDate(str) {
+                    publishedAt = date
+                    publishedTimeText = str
+                } else if publishedAt == nil, let date = parseScheduledDate(str) {
+                    publishedAt = date
+                    publishedTimeText = str
+                    isUpcoming = true
+                } else if viewCount == nil {
+                    viewCount = extractNumber(str)
                 }
             }
-            return nil
-        }()
+        }
 
         return Video(
             id: videoId, title: title, channelTitle: channelTitle, channelId: channelId,
-            thumbnailURL: thumbURL, duration: nil,
-            viewCount: {
-                // BUG-011 fix: extract viewCount from contentMetadataViewModel metadataRows.
-                // Row index 1 (second row) often contains "N views" or compact count.
-                for row in metaRows.dropFirst() {
-                    guard let parts = row["metadataParts"] as? [[String: Any]] else { continue }
-                    for part in parts {
-                        guard let text = part["text"] as? [String: Any],
-                            let str = text["content"] as? String ?? extractText(text)
-                        else { continue }
-                        if let count = extractNumber(str) { return count }
-                    }
-                }
-                return nil
-            }(),
-            publishedAt: publishedAt,
-            isLive: false, isShort: isShort, badges: []
+            thumbnailURL: thumbURL, duration: duration,
+            // An upcoming stream has a number of people waiting instead.
+            viewCount: isUpcoming ? nil : viewCount,
+            publishedAt: publishedAt, publishedTimeText: publishedTimeText,
+            isLive: isLive, isUpcoming: isUpcoming, isShort: isShort, badges: []
         )
     }
 

@@ -237,11 +237,11 @@ public final class ChannelViewModel {
                 try await api.fetchChannelVideos(channelId: ch.id, continuationToken: nil)
             }
             if let grid, !grid.videos.isEmpty {
-                videos = grid.videos
+                videos = grid.videos.map { $0.attributed(to: ch) }
                 nextPageToken = grid.nextPageToken
             } else {
                 // No Videos tab (or the request failed): show what Home has, as before.
-                videos = home.videos
+                videos = home.videos.map { $0.attributed(to: ch) }
                 nextPageToken = home.nextPageToken
             }
             var seen = Set<String>()
@@ -256,14 +256,14 @@ public final class ChannelViewModel {
     }
 
     func loadMoreAsync() async {
-        guard let id = channel?.id, let token = nextPageToken, !isLoading else { return }
+        guard let channel, let token = nextPageToken, !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
         do {
             let group = try await retryWithBackoff(label: "ChannelVM") {
-                try await api.fetchChannelVideos(channelId: id, continuationToken: token)
+                try await api.fetchChannelVideos(channelId: channel.id, continuationToken: token)
             }
-            videos.append(contentsOf: group.videos)
+            videos.append(contentsOf: group.videos.map { $0.attributed(to: channel) })
             nextPageToken = group.nextPageToken
         } catch {
             self.error = error

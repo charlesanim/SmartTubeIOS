@@ -115,10 +115,12 @@ extension InnerTubeAPI {
         let stripped = text.replacingOccurrences(
             of: #"^Scheduled for\s+"#, with: "", options: .regularExpression)
         guard stripped != text else { return nil }  // no "Scheduled for" prefix → bail early
+        // WEB puts a narrow no-break space before AM/PM, which the format below doesn't match.
+        let normalized = stripped.replacingOccurrences(of: "\u{202F}", with: " ")
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "M/d/yy, h:mm a"
-        if let date = formatter.date(from: stripped) {
+        if let date = formatter.date(from: normalized) {
             tubeLog.notice(
                 "parseScheduledDate '\(text, privacy: .public)' → \(ISO8601DateFormatter().string(from: date), privacy: .public)"
             )

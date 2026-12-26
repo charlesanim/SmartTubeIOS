@@ -11,11 +11,27 @@ import SwiftUI
 private enum ChannelFilter: String, CaseIterable {
     case all = "All"
     case shorts = "Shorts"
+    case live = "Live"
+    case playlists = "Playlists"
+    case posts = "Posts"
+
+    /// The tab that `ChannelTabsViewModel` loads, or nil when `ChannelViewModel` has the videos.
+    var tab: ChannelTab? {
+        switch self {
+        case .all, .shorts: return nil
+        case .live: return .live
+        case .playlists: return .playlists
+        case .posts: return .posts
+        }
+    }
 }
 
 public struct ChannelView: View {
     public let channelId: String
     @State private var vm = ChannelViewModel()
+    @State private var tabs = ChannelTabsViewModel()
+    @State private var searchText = ""
+    @State private var playlistDestination: PlaylistDestination?
     @State private var selectedVideo: Video?
     @State private var shortsPresentation: ShortsPresentation?
     @State private var channelDestination: ChannelDestination?
@@ -45,6 +61,14 @@ public struct ChannelView: View {
         }
         .navigationTitle(vm.channel?.title ?? "Channel")
         .onAppear { vm.load(channelId: channelId) }
+        .onChange(of: vm.channel?.id, initial: true) {
+            guard let channel = vm.channel else { return }
+            tabs.show(channel)
+            loadSelectedTab()
+        }
+        .navigationDestination(item: $playlistDestination) { playlist in
+            PlaylistView(playlistId: playlist.id, playlistTitle: playlist.title, api: api)
+        }
         .task(id: vm.channel?.id) {
             guard let id = vm.channel?.id else { return }
             isFollowedLocally = await LocalSubscriptionStore.shared.isFollowing(id)
@@ -122,9 +146,10 @@ public struct ChannelView: View {
                     channelHeader(channel)
                 }
 
-                // All / Shorts filter
+                ChannelSearchField(text: $searchText) { query in Task { await tabs.search(query) } }
+
                 Picker("Filter", selection: $filter) {
-                    ForEach(ChannelFilter.allCases, id: \.self) { tab in
+                    ForEach(availableFilters, id: \.self) { tab in
                         Text(tab.rawValue).tag(tab)
                     }
                 }
@@ -132,21 +157,101 @@ public struct ChannelView: View {
                 .padding(.horizontal)
                 .padding(.vertical, 10)
                 .accessibilityIdentifier("channel.filterPicker")
-
-                let filtered = filteredVideos
-                if filter == .shorts {
-                    shortsGrid(filtered)
-                } else {
-                    videosGrid(filtered)
+                .onChange(of: filter) {
+                    searchText = ""
+                    tabs.clearSearch()
                 }
 
-                if vm.isLoading {
+                if tabs.searchQuery.isEmpty {
+                    filterContent
+                } else {
+                    searchResults
+                }
+
+                if vm.isLoading, filter.tab == nil, tabs.searchQuery.isEmpty {
                     ProgressView().frame(maxWidth: .infinity).padding()
                 }
             }
         }
-        .refreshable { vm.load(channelId: channelId) }
+        .refreshable { await refresh() }
         .accessibilityIdentifier("channel.view")
+    }
+
+    // MARK: - Tabs
+
+    /// The filters for the tabs that the channel has. All of them while that isn't known.
+    private var availableFilters: [ChannelFilter] {
+        guard let available = vm.channel?.availableTabs else { return ChannelFilter.allCases }
+        return ChannelFilter.allCases.filter { $0.tab.map(available.contains) ?? true }
+    }
+
+    @ViewBuilder private var filterContent: some View {
+        switch filter {
+        case .all: videosGrid(filteredVideos)
+        case .shorts: shortsGrid(filteredVideos)
+        case .live:
+            ChannelTabSection(
+                list: tabs.live, emptyMessage: String(localized: "No live streams", bundle: .module),
+                load: { await tabs.load(.live) }, loadMore: { await tabs.loadMore(.live) }
+            ) { videos in
+                VideoGridSection(videos: videos, onSelect: openVideo, loadMore: { loadMore(.live) })
+            }
+        case .playlists:
+            ChannelTabSection(
+                list: tabs.playlists, emptyMessage: String(localized: "No playlists", bundle: .module),
+                load: { await tabs.load(.playlists) }, loadMore: { await tabs.loadMore(.playlists) }
+            ) { playlists in
+                ChannelPlaylistsGrid(
+                    playlists: playlists, onSelect: { playlistDestination = PlaylistDestination($0) },
+                    onReachEnd: { loadMore(.playlists) })
+            }
+        case .posts:
+            ChannelTabSection(
+                list: tabs.posts, emptyMessage: String(localized: "No posts", bundle: .module),
+                load: { await tabs.load(.posts) }, loadMore: { await tabs.loadMore(.posts) }
+            ) { posts in
+                ChannelPostsList(
+                    posts: posts, onSelectVideo: openVideo,
+                    onSelectPlaylist: { playlistDestination = PlaylistDestination($0) },
+                    onReachEnd: { loadMore(.posts) })
+            }
+        }
+    }
+
+    private var searchResults: some View {
+        ChannelTabSection(
+            list: tabs.searchResults,
+            emptyMessage: String(localized: "No videos found for \"\(tabs.searchQuery)\"", bundle: .module),
+            load: { await tabs.load(.search) }, loadMore: { await tabs.loadMore(.search) }
+        ) { videos in
+            VideoGridSection(
+                videos: videos.filter { !store.settings.hideShorts || !$0.isShort }, onSelect: openVideo,
+                loadMore: { loadMore(.search) })
+        }
+    }
+
+    private func loadMore(_ tab: ChannelTab) {
+        Task { await tabs.loadMore(tab) }
+    }
+
+    private func loadSelectedTab() {
+        guard let tab = filter.tab else { return }
+        Task { await tabs.load(tab) }
+    }
+
+    private func refresh() async {
+        guard tabs.searchQuery.isEmpty else { return await tabs.search(tabs.searchQuery) }
+        vm.load(channelId: channelId)
+        tabs.reset()
+        if let tab = filter.tab { await tabs.load(tab) }
+    }
+
+    private func openVideo(_ video: Video) {
+        #if os(iOS)
+        playerRouter.open(video: video, api: api)
+        #else
+        selectedVideo = video
+        #endif
     }
 
     // MARK: - Filtered data
@@ -155,6 +260,7 @@ public struct ChannelView: View {
         switch filter {
         case .all: return vm.videos.filter { !store.settings.hideShorts || !$0.isShort }
         case .shorts: return vm.shorts
+        case .live, .playlists, .posts: return []
         }
     }
 

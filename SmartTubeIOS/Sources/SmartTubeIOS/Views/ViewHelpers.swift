@@ -22,6 +22,19 @@ struct ChannelDestination: Identifiable, Hashable {
     var id: String { channelId }
 }
 
+// MARK: - PlaylistDestination
+
+/// Identifiable wrapper used to push a playlist that belongs to someone else.
+struct PlaylistDestination: Identifiable, Hashable {
+    let id: String
+    let title: String
+
+    init(_ playlist: PlaylistInfo) {
+        id = playlist.id
+        title = playlist.title
+    }
+}
+
 // MARK: - Shared layout constants
 
 /// tvOS: fixed 4 columns (flexible) — predictable across all TV sizes.
@@ -175,6 +188,10 @@ enum AppSymbol {
     static let download = "arrow.down.to.line"
     static let watchLater = "clock.badge"
     static let audioOnly = "waveform.circle"
+    static let rename = "pencil"
+    static let delete = "trash"
+    static let newPlaylist = "plus.rectangle.on.rectangle"
+    static let postComments = "text.bubble"
 
     // MARK: - Status / info
     static let alertsOn = "bell"
@@ -193,6 +210,7 @@ enum AppSymbol {
 
     // MARK: - Content
     static let stackLayers = "square.stack"
+    static let playlist = "list.bullet.rectangle"
     static let tvMediabox = "tv.and.mediabox"
     static let tvPlay = "play.tv"
     static let tv = "tv"

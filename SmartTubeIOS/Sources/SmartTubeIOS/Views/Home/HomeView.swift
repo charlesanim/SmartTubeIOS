@@ -100,7 +100,7 @@ public struct HomeView: View {
             }
                 #endif
                 .navigationDestination(item: $selectedPlaylist) { stub in
-                    PlaylistView(playlistId: stub.id, playlistTitle: stub.title, api: api)
+                    PlaylistView(playlistId: stub.id, playlistTitle: stub.title, api: api, isInLibrary: true)
                 }
                 .navigationDestination(item: $channelDestination) { dest in
                     ChannelView(channelId: dest.channelId)
@@ -603,6 +603,9 @@ public struct HomeView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
+                        if selectedSection.type == .playlists, auth.isSignedIn {
+                            NewPlaylistRow()
+                        }
                         if selectedSection.type == .playlists, queueVideosCount > 0 {
                             currentQueueRow
                         }

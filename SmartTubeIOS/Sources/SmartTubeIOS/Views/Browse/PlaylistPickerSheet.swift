@@ -46,22 +46,36 @@ struct PlaylistPickerSheet: View {
                         systemImage: "list.bullet.rectangle"
                     )
                 } else {
-                    List(playlists) { playlist in
+                    List {
                         Button {
-                            select(playlist)
+                            accountAtCreation = WatchLaterMembershipStore.shared.account
+                            playlistEdit = .create(videoIds: [video.id])
                         } label: {
-                            HStack {
-                                Text(playlist.title)
-                                Spacer()
-                                if let count = playlist.videoCount {
-                                    Text("\(count)")
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
+                            Label(
+                                String(localized: "New Playlist", bundle: .module), systemImage: AppSymbol.newPlaylist)
                         }
                         .disabled(isSubmitting)
+                        .accessibilityIdentifier(AccessibilityID.Playlist.newButton)
+                        ForEach(playlists) { playlist in
+                            Button {
+                                select(playlist)
+                            } label: {
+                                HStack {
+                                    Text(playlist.title)
+                                    Spacer()
+                                    if let count = playlist.videoCount {
+                                        Text("\(count)")
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            .disabled(isSubmitting)
+                        }
                     }
                 }
+            }
+            .playlistEditor($playlistEdit) { change in
+                if case .created(let playlist) = change { finishCreating(playlist) }
             }
             .navigationTitle(
                 mode == .copy
@@ -81,6 +95,8 @@ struct PlaylistPickerSheet: View {
     }
 
     @State private var isSubmitting = false
+    @State private var playlistEdit: PlaylistEdit?
+    @State private var accountAtCreation: Int?
 
     private func load() async {
         do {
@@ -105,15 +121,35 @@ struct PlaylistPickerSheet: View {
                 // Another account became active: what follows would act on its playlists.
                 guard watchLater.account == account else { return dismiss() }
                 if playlist.id == "WL" { watchLater.markSaved(video, setVideoId: nil, account: account) }
-                if mode == .move, let sourcePlaylistId, let setVideoId = video.setVideoId {
-                    try await api.removeFromPlaylist(playlistId: sourcePlaylistId, setVideoId: setVideoId)
-                    if sourcePlaylistId == "WL" { watchLater.markRemoved(video.id, account: account) }
-                }
+                try await removeFromSourceIfMoving()
                 onFinished(.success(playlist))
             } catch {
                 onFinished(.failure(error))
             }
             dismiss()
         }
+    }
+
+    /// The new playlist already has the video in it.
+    private func finishCreating(_ playlist: PlaylistInfo) {
+        // Another account became active: what follows would act on its playlists.
+        guard WatchLaterMembershipStore.shared.account == accountAtCreation else { return dismiss() }
+        isSubmitting = true
+        Task {
+            do {
+                try await removeFromSourceIfMoving()
+                onFinished(.success(playlist))
+            } catch {
+                onFinished(.failure(error))
+            }
+            dismiss()
+        }
+    }
+
+    private func removeFromSourceIfMoving() async throws {
+        guard mode == .move, let sourcePlaylistId, let setVideoId = video.setVideoId else { return }
+        let account = WatchLaterMembershipStore.shared.account
+        try await api.removeFromPlaylist(playlistId: sourcePlaylistId, setVideoId: setVideoId)
+        if sourcePlaylistId == "WL" { WatchLaterMembershipStore.shared.markRemoved(video.id, account: account) }
     }
 }
