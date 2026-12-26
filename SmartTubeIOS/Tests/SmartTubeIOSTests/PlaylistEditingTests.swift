@@ -12,8 +12,8 @@ private final class PlaylistEditStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var response: (status: Int, body: String) = (200, "{}")
     nonisolated(unsafe) static var sent: (path: String, body: [String: Any])?
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         guard let url = request.url,

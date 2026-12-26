@@ -192,29 +192,32 @@ public struct ChannelView: View {
         case .live:
             ChannelTabSection(
                 list: tabs.live, emptyMessage: String(localized: "No live streams", bundle: .module),
-                load: { await tabs.load(.live) }, loadMore: { await tabs.loadMore(.live) }
-            ) { videos in
-                VideoGridSection(videos: videos, onSelect: openVideo, loadMore: { loadMore(.live) })
-            }
+                load: { await tabs.load(.live) }, loadMore: { await tabs.loadMore(.live) },
+                content: { videos in
+                    VideoGridSection(videos: videos, onSelect: openVideo, loadMore: { loadMore(.live) })
+                }
+            )
         case .playlists:
             ChannelTabSection(
                 list: tabs.playlists, emptyMessage: String(localized: "No playlists", bundle: .module),
-                load: { await tabs.load(.playlists) }, loadMore: { await tabs.loadMore(.playlists) }
-            ) { playlists in
-                ChannelPlaylistsGrid(
-                    playlists: playlists, onSelect: { playlistDestination = PlaylistDestination($0) },
-                    onReachEnd: { loadMore(.playlists) })
-            }
+                load: { await tabs.load(.playlists) }, loadMore: { await tabs.loadMore(.playlists) },
+                content: { playlists in
+                    ChannelPlaylistsGrid(
+                        playlists: playlists, onSelect: { playlistDestination = PlaylistDestination($0) },
+                        onReachEnd: { loadMore(.playlists) })
+                }
+            )
         case .posts:
             ChannelTabSection(
                 list: tabs.posts, emptyMessage: String(localized: "No posts", bundle: .module),
-                load: { await tabs.load(.posts) }, loadMore: { await tabs.loadMore(.posts) }
-            ) { posts in
-                ChannelPostsList(
-                    posts: posts, onSelectVideo: openVideo,
-                    onSelectPlaylist: { playlistDestination = PlaylistDestination($0) },
-                    onReachEnd: { loadMore(.posts) })
-            }
+                load: { await tabs.load(.posts) }, loadMore: { await tabs.loadMore(.posts) },
+                content: { posts in
+                    ChannelPostsList(
+                        posts: posts, onSelectVideo: openVideo,
+                        onSelectPlaylist: { playlistDestination = PlaylistDestination($0) },
+                        onReachEnd: { loadMore(.posts) })
+                }
+            )
         }
     }
 
@@ -222,12 +225,13 @@ public struct ChannelView: View {
         ChannelTabSection(
             list: tabs.searchResults,
             emptyMessage: String(localized: "No videos found for \"\(tabs.searchQuery)\"", bundle: .module),
-            load: { await tabs.load(.search) }, loadMore: { await tabs.loadMore(.search) }
-        ) { videos in
-            VideoGridSection(
-                videos: videos.filter { !store.settings.hideShorts || !$0.isShort }, onSelect: openVideo,
-                loadMore: { loadMore(.search) })
-        }
+            load: { await tabs.load(.search) }, loadMore: { await tabs.loadMore(.search) },
+            content: { videos in
+                VideoGridSection(
+                    videos: videos.filter { !store.settings.hideShorts || !$0.isShort }, onSelect: openVideo,
+                    loadMore: { loadMore(.search) })
+            }
+        )
     }
 
     private func loadMore(_ tab: ChannelTab) {
