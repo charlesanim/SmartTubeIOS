@@ -41,11 +41,14 @@ final class ImageStore {
     }
 
     static let megabyte = 1024 * 1024
+    private static let liveMaxAge: TimeInterval = 600
 
     private let memory = NSCache<NSURL, CGImage>()
     private var loads: [URL: Task<Loaded, Never>] = [:]
     /// Pictures the server does not have, so they are not asked for again until a relaunch.
     private var missing: Set<URL> = []
+    /// When the pictures of live streams in memory were loaded, as those go out of date.
+    private var liveLoadedAt: [URL: Date] = [:]
     /// What is on disk, least recently used first.
     private var files: [File] = []
 
@@ -91,13 +94,18 @@ final class ImageStore {
 
     /// The picture, downloaded if needed. Simultaneous callers share one download.
     func load(_ url: URL) async -> CGImage? {
-        if let image = imageInMemory(url) { return image }
+        // The picture of a live stream changes while it runs.
+        let isLive = url.lastPathComponent.contains("_live")
+        let maxAge = isLive ? min(maxAge, Self.liveMaxAge) : maxAge
+        if let image = imageInMemory(url) {
+            guard isLive, let loadedAt = liveLoadedAt[url], Date().timeIntervalSince(loadedAt) >= maxAge else {
+                return image
+            }
+        }
         if missing.contains(url) { return nil }
         if let load = loads[url] { return await load.value.image }
 
         let file = file(for: url)
-        // The picture of a live stream changes while it runs.
-        let maxAge = url.lastPathComponent.contains("_live") ? min(maxAge, 600) : maxAge
         let load = Task { [maxPixels, download] in
             await Self.load(url, file: file, maxPixels: maxPixels, maxAge: maxAge, download: download)
         }
@@ -107,6 +115,7 @@ final class ImageStore {
         if loaded.isMissing { missing.insert(url) }
         guard let image = loaded.image else { return nil }
         remember(image, for: url)
+        if isLive { liveLoadedAt[url] = Date() }
         markUsed(file, bytes: loaded.bytes)
         deleteLeastRecentlyUsed()
         return image
@@ -124,6 +133,7 @@ final class ImageStore {
         for file in files { try? FileManager.default.removeItem(at: file.url) }
         files = []
         missing = []
+        liveLoadedAt = [:]
         memory.removeAllObjects()
     }
 

@@ -75,6 +75,11 @@ public final class ShortsFeedViewModel {
     /// in metadata fetched before the change landed.
     private var likeChanges: [String: LikeStatus] = [:]
     private var subscriptionChanges: [String: Bool] = [:]
+    /// Videos and channels with a like or subscribe request under way. A further tap only
+    /// changes what is shown; the request loop then sends the latest choice, so requests
+    /// can't overtake each other and a late failure can't undo a newer choice.
+    private var likesInFlight: Set<String> = []
+    private var subscriptionsInFlight: Set<String> = []
 
     public init(source: Source, provider: any ShortsFeedProviding) {
         self.source = source
@@ -181,25 +186,38 @@ public final class ShortsFeedViewModel {
         guard let video = videos.first(where: { $0.id == videoId }) else { return }
         let current = displayMetadata(for: video)
         guard let channelId = current.channelId else { return }
-        let subscribe = !current.isSubscribed
-        updateSubscription(channelId: channelId, to: subscribe)
-        do {
-            if signedIn {
-                if subscribe {
-                    try await provider.subscribe(channelId: channelId)
-                } else {
-                    try await provider.unsubscribe(channelId: channelId)
-                }
-            } else if subscribe {
-                let local = LocalChannel(
-                    id: channelId, title: current.channelTitle, thumbnailURL: current.channelAvatarURL)
-                await LocalSubscriptionStore.shared.follow(local)
-            } else {
-                await LocalSubscriptionStore.shared.unfollow(channelId: channelId)
+        var confirmed = current.isSubscribed
+        var confirmedChange = subscriptionChanges[channelId]
+        updateSubscription(channelId: channelId, to: !confirmed)
+        guard subscriptionsInFlight.insert(channelId).inserted else { return }
+        defer { subscriptionsInFlight.remove(channelId) }
+
+        while let wanted = subscriptionChanges[channelId], wanted != confirmed {
+            do {
+                try await sendSubscription(wanted, channelId: channelId, metadata: current, signedIn: signedIn)
+                confirmed = wanted
+                confirmedChange = wanted
+            } catch {
+                feedLog.error("subscription change failed: \(String(describing: error), privacy: .public)")
+                guard subscriptionChanges[channelId] == wanted else { continue }
+                updateSubscription(channelId: channelId, to: confirmed)
+                subscriptionChanges[channelId] = confirmedChange
+                return
             }
-        } catch {
-            feedLog.error("subscription change failed: \(String(describing: error), privacy: .public)")
-            updateSubscription(channelId: channelId, to: !subscribe)
+        }
+    }
+
+    private func sendSubscription(
+        _ subscribe: Bool, channelId: String, metadata: ShortMetadata, signedIn: Bool
+    ) async throws {
+        switch (signedIn, subscribe) {
+        case (true, true): try await provider.subscribe(channelId: channelId)
+        case (true, false): try await provider.unsubscribe(channelId: channelId)
+        case (false, true):
+            let local = LocalChannel(
+                id: channelId, title: metadata.channelTitle, thumbnailURL: metadata.channelAvatarURL)
+            await LocalSubscriptionStore.shared.follow(local)
+        case (false, false): await LocalSubscriptionStore.shared.unfollow(channelId: channelId)
         }
     }
 
@@ -358,7 +376,7 @@ public final class ShortsFeedViewModel {
     private func failed(_ error: Error) {
         feedLog.error("Shorts feed failed: \(String(describing: error), privacy: .public)")
         resetPaging()
-        if videos.isEmpty { loadError = String(describing: error) }
+        if videos.isEmpty { loadError = error.localizedDescription }
     }
 
     private func resetPaging() {
@@ -394,18 +412,30 @@ public final class ShortsFeedViewModel {
     /// Works before the Short's metadata has arrived (the status then starts out as
     /// none; liking an already liked Short is harmless).
     private func setLikeStatus(videoId: String, to newStatus: LikeStatus) async {
-        let previous = likeStatus(of: videoId)
-        guard previous != newStatus else { return }
+        var confirmed = likeStatus(of: videoId)
+        var confirmedChange = likeChanges[videoId]
+        guard confirmed != newStatus else { return }
         applyLikeStatus(newStatus, to: videoId)
-        do {
-            switch newStatus {
-            case .like: try await provider.like(videoId: videoId)
-            case .dislike: try await provider.dislike(videoId: videoId)
-            case .none: try await provider.removeLike(videoId: videoId)
+        guard likesInFlight.insert(videoId).inserted else { return }
+        defer { likesInFlight.remove(videoId) }
+
+        while let wanted = likeChanges[videoId], wanted != confirmed {
+            do {
+                switch wanted {
+                case .like: try await provider.like(videoId: videoId)
+                case .dislike: try await provider.dislike(videoId: videoId)
+                case .none: try await provider.removeLike(videoId: videoId)
+                }
+                confirmed = wanted
+                confirmedChange = wanted
+            } catch {
+                feedLog.error("like change failed: \(String(describing: error), privacy: .public)")
+                guard likeChanges[videoId] == wanted else { continue }
+                applyLikeStatus(confirmed, to: videoId)
+                // Without an earlier change, metadata still to come has the real status.
+                likeChanges[videoId] = confirmedChange
+                return
             }
-        } catch {
-            feedLog.error("like change failed: \(String(describing: error), privacy: .public)")
-            applyLikeStatus(previous, to: videoId)
         }
     }
 

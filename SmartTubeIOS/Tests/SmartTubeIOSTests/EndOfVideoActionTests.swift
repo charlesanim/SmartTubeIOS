@@ -43,4 +43,10 @@ struct PlaybackSpeedStopTests {
         #expect(AppSettings.playbackSpeedStops[AppSettings.nearestPlaybackSpeedStop(to: 1.1)] == 1)
         #expect(AppSettings.playbackSpeedStops[AppSettings.nearestPlaybackSpeedStop(to: 10)] == 5)
     }
+
+    @Test("a speed picker also lists a selected speed that only Settings offers")
+    func speedPickerListsSelection() {
+        #expect(AppSettings.availableSpeeds(including: 1.5) == AppSettings.availableSpeeds)
+        #expect(AppSettings.availableSpeeds(including: 3) == AppSettings.availableSpeeds + [3])
+    }
 }

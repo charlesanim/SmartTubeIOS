@@ -268,6 +268,12 @@ public struct AppSettings: Codable {
     /// Speeds offered in the player menus.
     public static let availableSpeeds: [Double] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 
+    /// `availableSpeeds` plus `speed`, which can be one that only the Settings slider offers
+    /// (3× or 5×). A picker without its selected value shows nothing as selected.
+    public static func availableSpeeds(including speed: Double) -> [Double] {
+        availableSpeeds.contains(speed) ? availableSpeeds : (availableSpeeds + [speed]).sorted()
+    }
+
     /// Canonical ordered list of selectable seek-interval values (seconds) — used by Stepper on iOS and Picker on tvOS.
     public static let availableSeekOptions: [Int] = [5, 10, 15, 20, 30, 45, 60]
 

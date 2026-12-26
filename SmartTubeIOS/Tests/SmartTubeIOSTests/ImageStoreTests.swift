@@ -103,6 +103,18 @@ struct ImageStoreTests {
         }
     }
 
+    @Test("the picture of a live stream is loaded again once it is old, even from memory")
+    func refreshesLiveInMemory() async {
+        await withDirectory { directory in
+            let server = Server(.data(Self.png))
+            let store = makeStore(directory, capacity: 2, maxAge: 0, server: server)
+            for _ in 1...2 { _ = await store.load(url("hq720.jpg")) }
+            #expect(await server.requests == 1)
+            for _ in 1...2 { _ = await store.load(url("hq720_live.jpg")) }
+            #expect(await server.requests == 3)
+        }
+    }
+
     @Test("a picture the server does not have is asked for once, a failed one again")
     func remembersMissing() async {
         await withDirectory { directory in
