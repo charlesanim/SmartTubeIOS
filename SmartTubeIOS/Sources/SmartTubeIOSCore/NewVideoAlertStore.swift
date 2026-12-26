@@ -15,6 +15,8 @@ public actor NewVideoAlertStore: UserDefaultsBackedStore {
         var lastCheck: Date?
         /// Newest first.
         var seenIDs: [String] = []
+        /// Local follows only: when each channel's own feed last loaded.
+        var channelChecks: [String: Date]?
     }
 
     static let defaultsKey = "st_new_video_alerts"
@@ -47,7 +49,12 @@ public actor NewVideoAlertStore: UserDefaultsBackedStore {
     ///
     /// The first check for a `source` only sets the baseline and returns nothing. Scheduled videos
     /// stay unrecorded, so they alert once they can be watched.
-    public func recordCheck(feed: [Video], source: String, now: Date = Date()) -> [Video] {
+    ///
+    /// Pass `followedChannels` when every channel's feed loads separately. A channel that failed to
+    /// load then keeps the date of its own last check, and its videos aren't too old when it recovers.
+    public func recordCheck(
+        feed: [Video], source: String, followedChannels: Set<String>? = nil, now: Date = Date()
+    ) -> [Video] {
         let feed = feed.filter { !$0.isUpcoming }
         guard !feed.isEmpty else { return [] }
 
@@ -55,19 +62,38 @@ public actor NewVideoAlertStore: UserDefaultsBackedStore {
         if isBaseline { state = State(source: source) }
         let known = Set(state.seenIDs)
         // Following a channel brings its older videos into the feed. They aren't news.
-        let cutoff = (state.lastCheck ?? now).addingTimeInterval(-Self.dateTolerance)
+        let lastCheck = state.lastCheck ?? now
+        let channelChecks = state.channelChecks ?? [:]
 
         remember(feed.map(\.id))
         state.lastCheck = now
+        if let followedChannels {
+            let loaded = Set(feed.compactMap(\.channelId)).map { ($0, now) }
+            state.channelChecks = channelChecks.merging(loaded) { _, new in new }
+                .filter { followedChannels.contains($0.key) }
+        }
         persist()
 
         guard !isBaseline else { return [] }
         var returned = Set<String>()
         return feed.filter { video in
             !known.contains(video.id)
-                && (video.publishedAt.map { $0 >= cutoff } ?? true)
+                && Self.isRecent(video, since: video.channelId.flatMap { channelChecks[$0] } ?? lastCheck)
                 && returned.insert(video.id).inserted
         }
+    }
+
+    /// Whether the page after `page` can hold videos that are new since the last check.
+    func mayHaveMore(after page: [Video], source: String) -> Bool {
+        guard state.source == source, let lastCheck = state.lastCheck,
+            let oldest = page.last(where: { !$0.isUpcoming })
+        else { return false }
+        return !state.seenIDs.contains(oldest.id) && Self.isRecent(oldest, since: lastCheck)
+    }
+
+    private static func isRecent(_ video: Video, since lastCheck: Date) -> Bool {
+        guard let publishedAt = video.publishedAt else { return true }
+        return publishedAt >= lastCheck.addingTimeInterval(-dateTolerance)
     }
 
     /// Records videos the user saw in the app, so they don't alert later.
