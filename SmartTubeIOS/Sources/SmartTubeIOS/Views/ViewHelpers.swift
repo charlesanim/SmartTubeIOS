@@ -1,6 +1,10 @@
 import SmartTubeIOSCore
 import SwiftUI
 
+#if os(iOS)
+import UIKit
+#endif
+
 // MARK: - ShortsPresentation
 //
 // Shared Identifiable wrapper used by BrowseView and ChannelView to present
@@ -70,6 +74,30 @@ extension EnvironmentValues {
     }
 }
 
+private struct IsFullWidthVideoCardKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// `true` in a video grid with one column, whose cards span the screen.
+    var isFullWidthVideoCard: Bool {
+        get { self[IsFullWidthVideoCardKey.self] }
+        set { self[IsFullWidthVideoCardKey.self] = newValue }
+    }
+}
+
+#if !os(tvOS)
+extension View {
+    /// Side margins of a video grid: none with one column, so the cards span the screen.
+    func videoGridMargins(_ settings: AppSettings, landscape: Bool) -> some View {
+        let isFullWidth = videoGridColumns(settings, landscape: landscape).count == 1
+        return
+            padding(.horizontal, isFullWidth ? 0 : nil)
+            .environment(\.isFullWidthVideoCard, isFullWidth)
+    }
+}
+#endif
+
 // MARK: - Accent color
 
 extension AppSettings.AccentColorChoice {
@@ -128,6 +156,57 @@ struct DownloadAlertItem: Identifiable {
     let id = UUID()
     let title: String
     let message: String
+}
+
+// MARK: - Page background
+
+#if os(iOS)
+extension UIColor {
+    /// Background of the app's pages: very dark gray instead of black in dark mode, and
+    /// `light` in light mode.
+    static func page(light: UIColor) -> UIColor {
+        UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.06, alpha: 1) : light }
+    }
+}
+#endif
+
+extension View {
+    /// Page background for a tab or a page opened from one. `grouped` is for forms and
+    /// inset lists, which are gray in light mode. Other platforms keep the system's.
+    func pageBackground(grouped: Bool = false) -> some View {
+        #if os(iOS)
+        scrollContentBackground(.hidden)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                Color(uiColor: .page(light: grouped ? .systemGroupedBackground : .systemBackground))
+                    .ignoresSafeArea()
+            }
+        #else
+        self
+        #endif
+    }
+}
+
+// MARK: - Video card background
+
+extension View {
+    /// Rounded surface that sets a video card apart from the page and its neighbors.
+    /// `topRadius` is 0 for cards with a thumbnail across the top, which has square corners.
+    func videoCardBackground(topRadius: CGFloat = 14) -> some View {
+        background {
+            #if os(tvOS)
+            Color.secondary.opacity(0.15)
+            #else
+            Rectangle().fill(.background.secondary)
+            #endif
+        }
+        .clipShape(
+            UnevenRoundedRectangle(
+                topLeadingRadius: topRadius, bottomLeadingRadius: 14, bottomTrailingRadius: 14,
+                topTrailingRadius: topRadius, style: .continuous
+            )
+        )
+    }
 }
 
 // MARK: - Raised icons
@@ -220,6 +299,7 @@ enum AppSymbol {
     static let alertsOff = "bell.slash"
     static let warning = "exclamationmark.triangle.fill"
     static let clock = "clock"
+    static let views = "play.fill"
     static let questionCircle = "questionmark.circle"
     static let qrcode = "qrcode"
     static let colorSwatch = "circle.fill"

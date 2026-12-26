@@ -59,6 +59,7 @@ public struct ChannelView: View {
                 content
             }
         }
+        .pageBackground()
         .navigationTitle(vm.channel?.title ?? "Channel")
         .onAppear { vm.load(channelId: channelId) }
         .onChange(of: store.settings.hideShorts, initial: true) { _, hidesShorts in
@@ -291,7 +292,6 @@ public struct ChannelView: View {
                             .onAppear {
                                 if video.id == vm.videos.last?.id { vm.loadMore() }
                             }
-                        Divider().padding(.horizontal)
                     }
                 }
             } else {
@@ -340,7 +340,8 @@ public struct ChannelView: View {
                     }
                 }
                 .id(isLandscapeLayout)  // reset on column-count change — see VideoGridSection (#82)
-                .padding()
+                .videoGridMargins(store.settings, landscape: isLandscapeLayout)
+                .padding(.vertical)
                 #endif
             }
         }
@@ -374,13 +375,7 @@ public struct ChannelView: View {
 
     private func channelHeader(_ channel: Channel) -> some View {
         HStack(spacing: 16) {
-            AsyncImage(url: channel.thumbnailURL) { img in
-                img.resizable().scaledToFill()
-            } placeholder: {
-                Circle().fill(Color.secondary.opacity(0.3))
-            }
-            .frame(width: 72, height: 72)
-            .clipShape(Circle())
+            ChannelAvatarView(url: channel.thumbnailURL, size: 72)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(channel.title)
@@ -414,7 +409,6 @@ public struct ChannelView: View {
             }
         }
         .padding()
-        .background(.background)
         .accessibilityIdentifier("channel.header")
     }
 

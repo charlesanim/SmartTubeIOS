@@ -38,6 +38,7 @@ struct ChannelSwitcherView: View {
                 }
             }
         }
+        .pageBackground(grouped: true)
         .navigationTitle("Account")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

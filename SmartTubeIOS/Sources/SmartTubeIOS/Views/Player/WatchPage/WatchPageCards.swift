@@ -210,7 +210,7 @@ struct RelatedVideoCard: View {
     }
 
     private var summary: String {
-        [video.channelTitle, video.formattedViewCount, video.publishedTimeText ?? ""]
+        [video.channelTitle, video.viewCountText, video.publishedTimeText ?? ""]
             .filter { !$0.isEmpty }
             .joined(separator: " • ")
     }

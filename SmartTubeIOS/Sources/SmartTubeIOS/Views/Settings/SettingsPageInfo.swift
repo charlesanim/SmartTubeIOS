@@ -20,7 +20,7 @@ extension SettingsPage {
         switch self {
         case .player: "Choose how videos play and what happens when they end."
         case .interface: "Change how the app looks and which videos it shows."
-        case .general: "Manage your watch history and sync between devices."
+        case .general: "Manage your watch history, sync and storage."
         case .notifications: "Get alerts when channels you subscribe to post videos."
         case .sponsorBlock: "Skip sponsors, intros and other parts of a video."
         case .deArrow: "Replace clickbait titles and thumbnails."
@@ -70,6 +70,7 @@ extension SettingsPage {
                         title: "iCloud",
                         text: "Keep subscriptions, RSS feeds, watch progress and your queue the same on all your devices."
                     ),
+                    .init(title: "Cache", text: "How much storage saved thumbnails may use."),
                 ]
             )
         case .notifications:
