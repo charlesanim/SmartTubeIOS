@@ -49,7 +49,7 @@ struct PlaylistPickerSheet: View {
                             Label(
                                 String(localized: "New Playlist", bundle: .module), systemImage: AppSymbol.newPlaylist)
                         }
-                        .disabled(isSubmitting)
+                        .disabled(isSubmitting || isCreating)
                         .accessibilityIdentifier(AccessibilityID.Playlist.newButton)
                         ForEach(playlists) { playlist in
                             Button {
@@ -64,12 +64,12 @@ struct PlaylistPickerSheet: View {
                                     }
                                 }
                             }
-                            .disabled(isSubmitting)
+                            .disabled(isSubmitting || isCreating)
                         }
                     }
                 }
             }
-            .playlistEditor($playlistEdit) { change in
+            .playlistEditor($playlistEdit, isSubmitting: $isCreating) { change in
                 if case .created(let playlist) = change { finishCreating(playlist) }
             }
             .navigationTitle(
@@ -90,6 +90,7 @@ struct PlaylistPickerSheet: View {
     }
 
     @State private var isSubmitting = false
+    @State private var isCreating = false
     @State private var playlistEdit: PlaylistEdit?
     @State private var identityAtCreation: PostingIdentity?
 

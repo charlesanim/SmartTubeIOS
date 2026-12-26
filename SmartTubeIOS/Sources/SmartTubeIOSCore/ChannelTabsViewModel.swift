@@ -80,7 +80,7 @@ public final class ChannelTabsViewModel {
     public private(set) var searchQuery = ""
 
     /// Leaves Shorts out of the search results.
-    public var hidesShorts = false
+    public private(set) var hidesShorts = false
 
     private let api: any ChannelTabsFetching
     private var channel: Channel?
@@ -147,6 +147,13 @@ public final class ChannelTabsViewModel {
         guard !query.isEmpty else { return }
         searchQuery = query
         await load(.search)
+    }
+
+    /// Call when the setting changes. Repeats an open search, whose results depend on it.
+    public func setHidesShorts(_ value: Bool) async {
+        guard value != hidesShorts else { return }
+        hidesShorts = value
+        if !searchQuery.isEmpty { await search(searchQuery) }
     }
 
     public func clearSearch() {

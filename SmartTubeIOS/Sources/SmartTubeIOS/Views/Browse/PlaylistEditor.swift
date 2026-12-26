@@ -17,6 +17,8 @@ enum PlaylistEdit: Equatable {
 /// and tells the open playlist lists about it.
 private struct PlaylistEditor: ViewModifier {
     @Binding var edit: PlaylistEdit?
+    /// True while the change is on its way to YouTube.
+    @Binding var isSubmitting: Bool
     let onCompleted: (PlaylistChange) -> Void
 
     @Environment(\.innerTubeAPI) private var api
@@ -92,7 +94,9 @@ private struct PlaylistEditor: ViewModifier {
             errorMessage = String(localized: "You switched accounts, so nothing was changed.", bundle: .module)
             return
         }
+        isSubmitting = true
         Task {
+            defer { isSubmitting = false }
             do {
                 let change: PlaylistChange
                 switch edit {
@@ -120,9 +124,10 @@ private struct PlaylistEditor: ViewModifier {
 extension View {
     /// Runs the playlist change in `edit` whenever one is set.
     func playlistEditor(
-        _ edit: Binding<PlaylistEdit?>, onCompleted: @escaping (PlaylistChange) -> Void = { _ in }
+        _ edit: Binding<PlaylistEdit?>, isSubmitting: Binding<Bool> = .constant(false),
+        onCompleted: @escaping (PlaylistChange) -> Void = { _ in }
     ) -> some View {
-        modifier(PlaylistEditor(edit: edit, onCompleted: onCompleted))
+        modifier(PlaylistEditor(edit: edit, isSubmitting: isSubmitting, onCompleted: onCompleted))
     }
 }
 

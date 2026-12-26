@@ -420,8 +420,7 @@ struct ChannelTabsViewModelTests {
         vm.show(channel)
         await vm.search("shorts")
         #expect(vm.searchResults.items.map(\.id) == ["short"])
-        vm.hidesShorts = true
-        await vm.search("shorts")
+        await vm.setHidesShorts(true)
         #expect(vm.searchResults.items.map(\.id) == ["long"])
     }
 

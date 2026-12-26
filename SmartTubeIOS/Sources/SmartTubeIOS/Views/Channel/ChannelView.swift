@@ -61,7 +61,9 @@ public struct ChannelView: View {
         }
         .navigationTitle(vm.channel?.title ?? "Channel")
         .onAppear { vm.load(channelId: channelId) }
-        .onChange(of: store.settings.hideShorts, initial: true) { _, hidesShorts in tabs.hidesShorts = hidesShorts }
+        .onChange(of: store.settings.hideShorts, initial: true) { _, hidesShorts in
+            Task { await tabs.setHidesShorts(hidesShorts) }
+        }
         .onChange(of: vm.channel?.id, initial: true) {
             guard let channel = vm.channel else { return }
             tabs.show(channel)
