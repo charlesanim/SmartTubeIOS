@@ -190,6 +190,10 @@ public final class PlaybackViewModel: LocalPlayer {
     let subscription: SubscriptionController
     /// The channel and counts for the page under the video; nil while loading.
     public internal(set) var watchPage: WatchPageInfo?
+    /// How often viewers replayed each part; nil while loading and for videos with few views.
+    public internal(set) var heatmap: Heatmap?
+    let scrubPreview = ScrubPreviewController()
+    let transcript = TranscriptController(logError: { msg in playerLog.error("[transcript] \(msg)") })
     public var likeStatus: LikeStatus { likeDislike.likeStatus }
     public func like() { likeDislike.like(videoId: currentVideo?.id) }
     public func dislike() { likeDislike.dislike(videoId: currentVideo?.id) }
@@ -476,7 +480,10 @@ public final class PlaybackViewModel: LocalPlayer {
             api: api,
             logError: { msg in playerLog.error("[likeDislike] \(msg)") }
         )
-        self.comments = CommentsController(api: api)
+        self.comments = CommentsController(
+            api: api,
+            logError: { msg in playerLog.error("[comments] \(msg)") }
+        )
         self.voteCounts = VoteCountsController(
             logError: { msg in playerLog.error("[voteCounts] \(msg)") }
         )

@@ -55,7 +55,8 @@ extension InnerTubeAPI {
             "fetchChannelVideos browseId=\(channelId, privacy: .public) hasContinuation=\(continuationToken != nil, privacy: .public) params=\(videosParams, privacy: .public)"
         )
         let data = try await post(endpoint: "browse", body: body)
-        return try parseVideoGroup(from: data, title: nil)
+        // Only the tab's own content: the header has continuation tokens that lead to no videos.
+        return try parseVideoGroup(from: Self.channelTabContent(in: data) ?? data, title: nil)
     }
 
     // MARK: - Private channel helpers
@@ -226,7 +227,8 @@ extension InnerTubeAPI {
             title: title,
             description: description,
             thumbnailURL: thumbURL,
-            subscriberCount: subscribers
+            subscriberCount: subscribers,
+            availableTabs: Self.availableChannelTabs(in: json)
         )
         let videoGroup = try parseVideoGroup(from: json, title: title)
         return (channel, videoGroup)

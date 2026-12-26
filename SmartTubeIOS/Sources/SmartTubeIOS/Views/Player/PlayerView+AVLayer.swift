@@ -171,7 +171,22 @@ struct PlayerSwipeGestureOverlay: UIViewRepresentable {
     var onLongPressStart: (() -> Void)?
     var onLongPressEnd: (() -> Void)?
     var onSwipeDown: (() -> Void)? = nil
+    var onPinch: ((Pinch) -> Void)?
+    /// Called with the size of this layer.
+    var onPinchEnd: ((CGSize) -> Void)?
+    /// Set while the video is zoomed in: drags then move the picture, and don't count as swipes.
+    /// Called with the movement since the last call and the size of this layer.
+    var onPanZoomed: ((CGSize, CGSize) -> Void)?
     var isEnabled: Bool = true
+
+    /// What two fingers did since the last call.
+    struct Pinch {
+        let scaleChange: CGFloat
+        let translation: CGSize
+        /// Between the fingers, from the top left of the layer.
+        let location: CGPoint
+        let areaSize: CGSize
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -183,6 +198,8 @@ struct PlayerSwipeGestureOverlay: UIViewRepresentable {
             target: context.coordinator,
             action: #selector(Coordinator.handlePan(_:)))
         pan.cancelsTouchesInView = true
+        // Two fingers pinch.
+        pan.maximumNumberOfTouches = 1
         view.addGestureRecognizer(pan)
         context.coordinator.pan = pan
 
@@ -219,6 +236,12 @@ struct PlayerSwipeGestureOverlay: UIViewRepresentable {
         view.addGestureRecognizer(longPress)
         context.coordinator.longPress = longPress
 
+        let pinch = UIPinchGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handlePinch(_:)))
+        view.addGestureRecognizer(pinch)
+        context.coordinator.pinch = pinch
+
         return view
     }
 
@@ -228,6 +251,7 @@ struct PlayerSwipeGestureOverlay: UIViewRepresentable {
         context.coordinator.tap?.isEnabled = isEnabled
         context.coordinator.doubleTap?.isEnabled = isEnabled
         context.coordinator.longPress?.isEnabled = isEnabled
+        context.coordinator.pinch?.isEnabled = isEnabled
     }
 
     final class Coordinator: NSObject {
@@ -236,12 +260,20 @@ struct PlayerSwipeGestureOverlay: UIViewRepresentable {
         weak var tap: UITapGestureRecognizer?
         weak var doubleTap: UITapGestureRecognizer?
         weak var longPress: UILongPressGestureRecognizer?
+        weak var pinch: UIPinchGestureRecognizer?
+        /// Where the fingers of the pinch were, and how many. The point jumps when one is lifted.
+        private var lastPinch: (location: CGPoint, touches: Int)?
         private let minDistance: CGFloat = 40
 
         init(_ parent: PlayerSwipeGestureOverlay) { self.parent = parent }
 
         @MainActor @objc func handlePan(_ gr: UIPanGestureRecognizer) {
             let t = gr.translation(in: gr.view)
+            if let onPanZoomed = parent.onPanZoomed {
+                onPanZoomed(CGSize(width: t.x, height: t.y), gr.view?.bounds.size ?? .zero)
+                gr.setTranslation(.zero, in: gr.view)
+                return
+            }
             switch gr.state {
             case .changed:
                 // Only forward horizontal pan for slide-offset animation.
@@ -272,6 +304,27 @@ struct PlayerSwipeGestureOverlay: UIViewRepresentable {
             parent.onDoubleTap(normalizedX)
         }
         @MainActor @objc func handleTwoFingerTap() { parent.onTwoFingerTap() }
+
+        @MainActor @objc func handlePinch(_ gr: UIPinchGestureRecognizer) {
+            let size = gr.view?.bounds.size ?? .zero
+            switch gr.state {
+            case .began, .changed:
+                let location = gr.location(in: gr.view)
+                var translation = CGSize.zero
+                if let last = lastPinch, last.touches == gr.numberOfTouches {
+                    translation = CGSize(width: location.x - last.location.x, height: location.y - last.location.y)
+                }
+                lastPinch = (location, gr.numberOfTouches)
+                parent.onPinch?(
+                    Pinch(scaleChange: gr.scale, translation: translation, location: location, areaSize: size))
+                gr.scale = 1
+            case .ended, .cancelled, .failed:
+                lastPinch = nil
+                parent.onPinchEnd?(size)
+            default:
+                break
+            }
+        }
 
         @MainActor @objc func handleLongPress(_ gr: UILongPressGestureRecognizer) {
             switch gr.state {

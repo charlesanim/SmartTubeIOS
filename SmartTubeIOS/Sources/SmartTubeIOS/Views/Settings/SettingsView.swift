@@ -41,6 +41,9 @@ public struct SettingsView: View {
             AccountSettingsSection()
             playerSection
             generalSection
+            #if os(iOS)
+            NewVideoAlertsSettingsSection()
+            #endif
             uiSection
             sponsorBlockSection
             deArrowSection

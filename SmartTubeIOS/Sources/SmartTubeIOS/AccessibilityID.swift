@@ -8,6 +8,9 @@ enum AccessibilityID {
         static let signOutButton = "settings.signOutButton"
         static let parkedAccountRow = "settings.parkedAccountRow"
         static let playOnTVButton = "settings.playOnTVButton"
+        static let newVideoAlertsToggle = "settings.newVideoAlertsToggle"
+        static let newVideoAlertsShortsToggle = "settings.newVideoAlertsShortsToggle"
+        static let newVideoAlertsChannelsLink = "settings.newVideoAlertsChannelsLink"
     }
 
     enum Player {
@@ -16,6 +19,7 @@ enum AccessibilityID {
         static let dislikeRow = "player.moreMenu.dislikeRow"
         static let liveChatRow = "player.moreMenu.liveChatRow"
         static let playOnTVRow = "player.moreMenu.playOnTVRow"
+        static let transcriptRow = "player.moreMenu.transcriptRow"
     }
 
     /// The portrait page: controls on the video, details and related videos below it. Controls
@@ -53,7 +57,27 @@ enum AccessibilityID {
         static let commentsCard = "watchPage.commentsCard"
         static let chaptersCard = "watchPage.chaptersCard"
         static let liveChatCard = "watchPage.liveChatCard"
+        static let transcriptCard = "watchPage.transcriptCard"
         static let relatedCard = "watchPage.relatedCard"
+    }
+
+    enum Channel {
+        static let newVideoAlertsButton = "channel.newVideoAlertsButton"
+        static let searchField = "channel.searchField"
+        static let clearSearchButton = "channel.clearSearchButton"
+        static let emptyTab = "channel.emptyTab"
+
+        static func playlistCard(_ id: String) -> String { "channel.playlist.\(id)" }
+
+        static func post(_ id: String) -> String { "channel.post.\(id)" }
+    }
+
+    enum Playlist {
+        static let newButton = "playlist.newButton"
+        static let nameField = "playlist.nameField"
+        static let editMenu = "playlist.editMenu"
+        static let renameButton = "playlist.renameButton"
+        static let deleteButton = "playlist.deleteButton"
     }
 
     enum TOSPlayer {
@@ -64,6 +88,30 @@ enum AccessibilityID {
     enum LiveChat {
         static let overlay = "liveChat.overlay"
         static let closeButton = "liveChat.closeButton"
+        static let composeButton = "liveChat.composeButton"
+    }
+
+    enum Comments {
+        static let sortMenu = "comments.sortMenu"
+        static let repliesButton = "comments.repliesButton"
+        static let replyButton = "comments.replyButton"
+        static let addButton = "comments.addButton"
+    }
+
+    enum Composer {
+        static let textField = "composer.textField"
+        static let postButton = "composer.postButton"
+        static let cancelButton = "composer.cancelButton"
+        static let errorMessage = "composer.errorMessage"
+    }
+
+    enum Transcript {
+        static let panel = "transcript.panel"
+        static let closeButton = "transcript.closeButton"
+        static let languageMenu = "transcript.languageMenu"
+        static let searchField = "transcript.searchField"
+        static let followButton = "transcript.followButton"
+        static let line = "transcript.line"
     }
 
     enum TVRemote {

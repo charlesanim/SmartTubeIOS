@@ -22,6 +22,19 @@ struct ChannelDestination: Identifiable, Hashable {
     var id: String { channelId }
 }
 
+// MARK: - PlaylistDestination
+
+/// Identifiable wrapper used to push a playlist that belongs to someone else.
+struct PlaylistDestination: Identifiable, Hashable {
+    let id: String
+    let title: String
+
+    init(_ playlist: PlaylistInfo) {
+        id = playlist.id
+        title = playlist.title
+    }
+}
+
 // MARK: - Shared layout constants
 
 /// tvOS: fixed 4 columns (flexible) — predictable across all TV sizes.
@@ -150,6 +163,7 @@ enum AppSymbol {
     static let replay = "arrow.counterclockwise"
     static let captions = "captions.bubble"
     static let captionsOn = "captions.bubble.fill"
+    static let transcript = "text.quote"
     static let enterFullScreen = "arrow.up.left.and.arrow.down.right"
     static let speed = "speedometer"
     static let quality = "film.stack"
@@ -163,6 +177,7 @@ enum AppSymbol {
     static let checkmark = "checkmark"
     static let xmark = "xmark"
     static let pin = "pin.fill"
+    static let sort = "arrow.up.arrow.down"
     static let xmarkCircle = "xmark.circle.fill"
     static let more = "ellipsis"
     static let moreCircle = "ellipsis.circle"
@@ -173,8 +188,14 @@ enum AppSymbol {
     static let download = "arrow.down.to.line"
     static let watchLater = "clock.badge"
     static let audioOnly = "waveform.circle"
+    static let rename = "pencil"
+    static let delete = "trash"
+    static let newPlaylist = "plus.rectangle.on.rectangle"
+    static let postComments = "text.bubble"
 
     // MARK: - Status / info
+    static let alertsOn = "bell"
+    static let alertsOff = "bell.slash"
     static let warning = "exclamationmark.triangle.fill"
     static let clock = "clock"
     static let questionCircle = "questionmark.circle"
@@ -189,6 +210,7 @@ enum AppSymbol {
 
     // MARK: - Content
     static let stackLayers = "square.stack"
+    static let playlist = "list.bullet.rectangle"
     static let tvMediabox = "tv.and.mediabox"
     static let tvPlay = "play.tv"
     static let tv = "tv"

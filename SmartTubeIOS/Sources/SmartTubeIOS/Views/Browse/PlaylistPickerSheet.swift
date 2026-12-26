@@ -40,28 +40,37 @@ struct PlaylistPickerSheet: View {
                         systemImage: "exclamationmark.triangle",
                         description: Text(loadErrorMessage)
                     )
-                } else if playlists.isEmpty {
-                    ContentUnavailableView(
-                        String(localized: "No Playlists", bundle: .module),
-                        systemImage: "list.bullet.rectangle"
-                    )
                 } else {
-                    List(playlists) { playlist in
+                    List {
                         Button {
-                            select(playlist)
+                            identityAtCreation = .current
+                            playlistEdit = .create(videoIds: [video.id])
                         } label: {
-                            HStack {
-                                Text(playlist.title)
-                                Spacer()
-                                if let count = playlist.videoCount {
-                                    Text("\(count)")
-                                        .foregroundStyle(.secondary)
+                            Label(
+                                String(localized: "New Playlist", bundle: .module), systemImage: AppSymbol.newPlaylist)
+                        }
+                        .disabled(isSubmitting || isCreating)
+                        .accessibilityIdentifier(AccessibilityID.Playlist.newButton)
+                        ForEach(playlists) { playlist in
+                            Button {
+                                select(playlist)
+                            } label: {
+                                HStack {
+                                    Text(playlist.title)
+                                    Spacer()
+                                    if let count = playlist.videoCount {
+                                        Text("\(count)")
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
+                            .disabled(isSubmitting || isCreating)
                         }
-                        .disabled(isSubmitting)
                     }
                 }
+            }
+            .playlistEditor($playlistEdit, isSubmitting: $isCreating) { change in
+                if case .created(let playlist) = change { finishCreating(playlist) }
             }
             .navigationTitle(
                 mode == .copy
@@ -81,6 +90,9 @@ struct PlaylistPickerSheet: View {
     }
 
     @State private var isSubmitting = false
+    @State private var isCreating = false
+    @State private var playlistEdit: PlaylistEdit?
+    @State private var identityAtCreation: PostingIdentity?
 
     private func load() async {
         do {
@@ -99,21 +111,42 @@ struct PlaylistPickerSheet: View {
         isSubmitting = true
         let watchLater = WatchLaterMembershipStore.shared
         let account = watchLater.account
+        let identity = PostingIdentity.current
         Task {
             do {
                 try await api.addToPlaylist(playlistId: playlist.id, videoId: video.id)
-                // Another account became active: what follows would act on its playlists.
-                guard watchLater.account == account else { return dismiss() }
+                // Another account or channel became active: what follows would act on its playlists.
+                guard identity == .current else { return dismiss() }
                 if playlist.id == "WL" { watchLater.markSaved(video, setVideoId: nil, account: account) }
-                if mode == .move, let sourcePlaylistId, let setVideoId = video.setVideoId {
-                    try await api.removeFromPlaylist(playlistId: sourcePlaylistId, setVideoId: setVideoId)
-                    if sourcePlaylistId == "WL" { watchLater.markRemoved(video.id, account: account) }
-                }
+                try await removeFromSourceIfMoving()
                 onFinished(.success(playlist))
             } catch {
                 onFinished(.failure(error))
             }
             dismiss()
         }
+    }
+
+    /// The new playlist already has the video in it.
+    private func finishCreating(_ playlist: PlaylistInfo) {
+        // Another account or channel became active: what follows would act on its playlists.
+        guard identityAtCreation == .current else { return dismiss() }
+        isSubmitting = true
+        Task {
+            do {
+                try await removeFromSourceIfMoving()
+                onFinished(.success(playlist))
+            } catch {
+                onFinished(.failure(error))
+            }
+            dismiss()
+        }
+    }
+
+    private func removeFromSourceIfMoving() async throws {
+        guard mode == .move, let sourcePlaylistId, let setVideoId = video.setVideoId else { return }
+        let account = WatchLaterMembershipStore.shared.account
+        try await api.removeFromPlaylist(playlistId: sourcePlaylistId, setVideoId: setVideoId)
+        if sourcePlaylistId == "WL" { WatchLaterMembershipStore.shared.markRemoved(video.id, account: account) }
     }
 }

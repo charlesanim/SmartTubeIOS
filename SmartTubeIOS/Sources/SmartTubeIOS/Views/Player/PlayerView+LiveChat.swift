@@ -29,6 +29,7 @@ extension PlayerView {
             chat: vm.liveChat,
             // `video` is the one this view opened with; `playerInfo` is empty while the next one loads.
             videoId: vm.currentVideo?.id ?? video.id,
+            canPost: authService.isSignedIn && !vm.isIncognito,
             onDismiss: { showLiveChat = false }
         )
     }

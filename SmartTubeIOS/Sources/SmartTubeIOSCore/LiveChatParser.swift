@@ -26,6 +26,12 @@ enum LiveChatParser {
         )
     }
 
+    /// Reads the answer to a sent message, which may contain the message. Throws if YouTube refused it.
+    static func sent(from response: JSON) throws -> [LiveChatEvent] {
+        try PublicPostError.check(response)
+        return (response["actions"] as? [JSON] ?? []).compactMap(event(from:))
+    }
+
     /// Continuations arrive under a key that names their kind (timed, invalidation, reload);
     /// all of them hold the same fields.
     private static func continuation(in chat: JSON) -> (token: String, timeoutMs: Int?)? {

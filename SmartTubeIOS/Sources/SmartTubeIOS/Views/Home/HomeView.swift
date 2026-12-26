@@ -100,7 +100,7 @@ public struct HomeView: View {
             }
                 #endif
                 .navigationDestination(item: $selectedPlaylist) { stub in
-                    PlaylistView(playlistId: stub.id, playlistTitle: stub.title, api: api)
+                    PlaylistView(playlistId: stub.id, playlistTitle: stub.title, api: api, isInLibrary: true)
                 }
                 .navigationDestination(item: $channelDestination) { dest in
                     ChannelView(channelId: dest.channelId)
@@ -132,6 +132,7 @@ public struct HomeView: View {
                 visibleSections.first { $0.type == type }
                 ?? BrowseSection(id: type.rawValue, title: type.defaultTitle, type: type)
         }
+        .onChange(of: shownSubscriptionIDs) { _, ids in NewVideoAlerts.shared.markSeen(ids) }
         #endif
         .onChange(of: visibleSections) { _, newSections in
             if !newSections.contains(selectedSection), let first = newSections.first {
@@ -166,6 +167,18 @@ public struct HomeView: View {
             }
         }
     }
+
+    #if os(iOS)
+    /// The released videos listed in the Subscriptions section, or none while another section is open.
+    private var shownSubscriptionIDs: [String] {
+        guard selectedSection.type == .subscriptions, sectionVM.currentSection.type == .subscriptions else { return [] }
+        let hideMostRelevant = store.settings.hideMostRelevantSection
+        return sectionVM.videoGroups.flatMap(\.videos)
+            .filter { !$0.isUpcoming && !(hideMostRelevant && $0.isMostRelevant) }
+            .filter { subscriptionsChannelFilter == nil || $0.channelId == subscriptionsChannelFilter }
+            .map(\.id)
+    }
+    #endif
 
     // MARK: - Chip bar
 
@@ -404,7 +417,10 @@ public struct HomeView: View {
         if sectionVM.isLoading && sectionVM.videoGroups.isEmpty {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if sectionVM.videoGroups.isEmpty && !sectionVM.isLoading {
+        } else if sectionVM.videoGroups.isEmpty, !sectionVM.isLoading,
+            // Someone without playlists can still create one there.
+            selectedSection.type != .playlists || !auth.isSignedIn
+        {
             feedEmptyState
         } else {
             feedContent
@@ -594,6 +610,9 @@ public struct HomeView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
+                        if selectedSection.type == .playlists, auth.isSignedIn {
+                            NewPlaylistRow()
+                        }
                         if selectedSection.type == .playlists, queueVideosCount > 0 {
                             currentQueueRow
                         }

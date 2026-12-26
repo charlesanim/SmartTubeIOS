@@ -41,7 +41,7 @@ public struct BrowseView: View {
         }
         #endif
         .navigationDestination(item: $selectedPlaylist) { stub in
-            PlaylistView(playlistId: stub.id, playlistTitle: stub.title, api: api)
+            PlaylistView(playlistId: stub.id, playlistTitle: stub.title, api: api, isInLibrary: true)
         }
         .navigationDestination(item: $channelDestination) { dest in
             ChannelView(channelId: dest.channelId)

@@ -63,6 +63,20 @@ struct LiveChatParserTests {
         #expect(page.pollDelay == .seconds(10))
     }
 
+    @Test("A sent message counts unless YouTube says it failed")
+    func sent() throws {
+        let item = #"{"liveChatTextMessageRenderer":{"id":"9","message":{"runs":[{"text":"hi"}]}}}"#
+        let events = try LiveChatParser.sent(from: json(#"{"actions":[{"addChatItemAction":{"item":\#(item)}}]}"#))
+        #expect(events == [.message(LiveChatMessage(id: "9", author: "", authorAvatarURL: nil, text: "hi"))])
+        #expect(throws: PublicPostError.refused(reason: "Slow mode", status: nil)) {
+            try LiveChatParser.sent(
+                from: json(
+                    #"{"errorMessage":{"liveChatTextActionsErrorMessageRenderer":{"errorText":{"runs":[{"text":"Slow mode"}]}}}}"#
+                ))
+        }
+        #expect(try LiveChatParser.sent(from: json("{}")).isEmpty)
+    }
+
     @Test("A response without a continuation ends the session")
     func endOfSession() throws {
         #expect(
@@ -74,7 +88,7 @@ struct LiveChatParserTests {
 // MARK: - Controller
 
 /// Replays scripted answers. When the script runs out, the video has no live chat, which ends `run`.
-private actor ScriptedChat: LiveChatFetching {
+private actor ScriptedChat: LiveChatService {
     private var pages: [Result<LiveChatPage, URLError>]
     private var tokenFailures: Int
     private(set) var delays: [Duration] = []
@@ -84,12 +98,18 @@ private actor ScriptedChat: LiveChatFetching {
         self.tokenFailures = tokenFailures
     }
 
-    func fetchLiveChatToken(videoId: String) throws -> String? {
+    func fetchLiveChatSession(videoId: String) throws -> LiveChatSession? {
         if tokenFailures > 0 {
             tokenFailures -= 1
             throw URLError(.notConnectedToInternet)
         }
-        return pages.isEmpty ? nil : "start"
+        return pages.isEmpty ? nil : LiveChatSession(token: "start", channelId: "UC")
+    }
+    func sendLiveChatMessage(_ text: String, videoId: String, channelId: String) -> [LiveChatEvent] {
+        [
+            .message(
+                LiveChatMessage(id: "\(videoId)/\(channelId)/\(text)", author: "me", authorAvatarURL: nil, text: text))
+        ]
     }
     func fetchLiveChat(continuation: String) throws -> LiveChatPage { try pages.removeFirst().get() }
     func recordSleep(_ delay: Duration) { delays.append(delay) }
@@ -129,6 +149,14 @@ struct LiveChatControllerTests {
         #expect(controller.messages.map(\.id) == ["1", "2", "3", "4"])
         #expect(delays == [.seconds(3), .seconds(5), .seconds(5)])
         #expect(controller.state == .unavailable)
+    }
+
+    @Test("A sent message shows up at once, and only in the chat it was written for")
+    func sends() async throws {
+        let (controller, _) = await run([.success(page(["1"], next: nil))])
+        try await controller.send("hi", videoId: "v")
+        #expect(controller.messages.map(\.id) == ["1", "v/UC/hi"])
+        await #expect(throws: PublicPostError.offline) { try await controller.send("hi", videoId: "other") }
     }
 
     @Test("Errors back off from 1 s and a good poll resets the delay")

@@ -209,6 +209,9 @@ extension PlayerView {
             moreMenuQueueShuffleRow
             moreMenuDownloadRow
             moreMenuCaptionsRow
+            #if os(iOS)
+            moreMenuTranscriptRow
+            #endif
             moreMenuAudioTrackRow
             moreMenuDescriptionRow
             moreMenuCommentsRow
@@ -343,15 +346,15 @@ extension PlayerView {
     var commentsOverlay: some View {
         #if os(tvOS)
         CommentsOverlayView(
-            comments: vm.comments.comments,
-            isLoading: vm.comments.isLoading,
+            controller: vm.comments,
+            canPost: false,
             onDismiss: { showCommentsSheet = false },
             focusNamespace: commentsOverlayNamespace
         )
         #else
         CommentsOverlayView(
-            comments: vm.comments.comments,
-            isLoading: vm.comments.isLoading,
+            controller: vm.comments,
+            canPost: authService.isSignedIn && !vm.isIncognito,
             onDismiss: { showCommentsSheet = false }
         )
         #endif

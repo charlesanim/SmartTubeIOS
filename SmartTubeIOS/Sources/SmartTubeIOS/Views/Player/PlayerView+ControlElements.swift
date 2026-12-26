@@ -218,14 +218,15 @@ struct PlayerControlsOverlay: View {
                 #endif
             }
             .disabled(vm.isLoading)
-            .opacity(vm.isLoading ? 0.3 : 1)
+            // The preview takes their place.
+            .opacity(vm.isScrubbing ? 0 : vm.isLoading ? 0.3 : 1)
 
             Spacer()
 
             // Bottom: progress bar + prev/next
             VStack(spacing: 8) {
                 // Current chapter title — shown whenever chapters are available
-                if let chapter = vm.currentChapter {
+                if let chapter = vm.currentChapter, !vm.isScrubbing {
                     Text(chapter.title)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.white.opacity(0.9))
@@ -561,36 +562,8 @@ extension PlayerControlsOverlay {
             let trackW = outerGeo.size.width - hPad * 2
 
             VStack(spacing: 4) {
-                // Tooltip row — always occupies space so layout doesn't jump
-                GeometryReader { geo in
-                    if vm.isScrubbing && vm.duration > 0 {
-                        let fraction = CGFloat(vm.scrubTime / vm.duration)
-                        let thumbX = hPad + trackW * fraction
-                        let chapterAtScrub = vm.chapters.last(where: { $0.startTime <= vm.scrubTime })
-                        let labelW: CGFloat = chapterAtScrub != nil ? min(outerGeo.size.width * 0.5, 180) : 64
-                        let clampedX = min(max(thumbX, hPad + labelW / 2), outerGeo.size.width - hPad - labelW / 2)
-
-                        VStack(spacing: 2) {
-                            if let chapter = chapterAtScrub {
-                                Text(chapter.title)
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(.white.opacity(0.85))
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                            }
-                            Text(formatDuration(vm.scrubTime))
-                                .font(.caption.monospacedDigit())
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.white)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
-                        .frame(width: labelW)
-                        .position(x: clampedX, y: geo.size.height / 2)
-                    }
-                }
-                .frame(height: 28)
+                // Part of the touch area. The preview above it has no effect on the layout.
+                Color.clear.frame(height: 28)
 
                 // Track + slider row (custom — fully transparent thumb and track)
                 GeometryReader { geo in
@@ -624,6 +597,13 @@ extension PlayerControlsOverlay {
                     .overlay(chapterMarkers)
                 }
                 .frame(height: 28)
+            }
+            .overlay(alignment: .bottom) {
+                if vm.isScrubbing, vm.duration > 0 {
+                    // Stands on the track, which is centred in its row.
+                    ScrubOverlay(vm: vm, width: trackW)
+                        .padding(.bottom, 16)
+                }
             }
             .contentShape(Rectangle())
             #if !os(tvOS)

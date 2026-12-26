@@ -50,7 +50,7 @@ extension PlaybackViewModel {
         )
         seekDebounceTask?.cancel()
         isScrubbing = true
-        scrubTime = currentTime
+        updateScrub(to: currentTime)
         playerLog.debug("[scrub] beginScrubbing done — isScrubbing=\(self.isScrubbing)")
     }
 
@@ -59,6 +59,7 @@ extension PlaybackViewModel {
     /// rapid-seek stalls. Seeking happens only on `commitScrub`.
     public func updateScrub(to time: TimeInterval) {
         scrubTime = time
+        scrubPreview.show(playerInfo?.storyboard, at: time, duration: duration)
     }
 
     /// Called when the user releases the slider. Issues a single precise seek.

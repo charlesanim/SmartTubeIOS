@@ -81,7 +81,7 @@ struct LocalSubscriptionFeedServiceTests {
         let api = MockInnerTubeAPI()
 
         // Configure mock to return a video for channel videos
-        let mockVideo = Video(id: "vid-innertube", title: "InnerTube Video", channelTitle: "Channel")
+        let mockVideo = Video(id: "vid-innertube", title: "InnerTube Video", channelTitle: "")
         api.channelVideosResult = VideoGroup(title: "ChVideos", videos: [mockVideo])
 
         let channel = makeChannel(id: "UCfallback")
@@ -99,6 +99,9 @@ struct LocalSubscriptionFeedServiceTests {
 
         // InnerTube fallback should have provided the video
         #expect(videos.map(\.id).contains("vid-innertube"))
+        // The page left out the channel.
+        #expect(videos.first?.channelId == "UCfallback")
+        #expect(videos.first?.channelTitle == "Channel")
     }
 
     // MARK: - Deduplication

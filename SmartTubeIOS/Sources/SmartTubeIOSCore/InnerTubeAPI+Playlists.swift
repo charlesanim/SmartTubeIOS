@@ -51,9 +51,9 @@ extension InnerTubeAPI {
         return try parseVideoGroup(from: data, title: nil)
     }
 
-    // MARK: - Private playlist parser
+    // MARK: - Playlist parser
 
-    private func parsePlaylists(from json: [String: Any]) throws -> [PlaylistInfo] {
+    func parsePlaylists(from json: [String: Any]) throws -> [PlaylistInfo] {
         var playlists: [PlaylistInfo] = []
 
         // Extracts a PlaylistInfo from a renderer dict, handling both
@@ -155,6 +155,30 @@ extension InnerTubeAPI {
             return PlaylistInfo(id: id, title: title, videoCount: count, thumbnailURL: thumbURL)
         }
 
+        // Extracts a PlaylistInfo from a lockupViewModel (WEB channel page). Videos use the same
+        // renderer; only collections have a stacked thumbnail.
+        func extractPlaylistFromLockup(_ lockup: [String: Any]) -> PlaylistInfo? {
+            guard let id = lockup["contentId"] as? String,
+                let collection = (lockup["contentImage"] as? [String: Any])?["collectionThumbnailViewModel"]
+                    as? [String: Any],
+                let metadata = (lockup["metadata"] as? [String: Any])?["lockupMetadataViewModel"] as? [String: Any],
+                let title = (metadata["title"] as? [String: Any])?["content"] as? String
+            else { return nil }
+            let thumbnail =
+                (collection["primaryThumbnail"] as? [String: Any])?["thumbnailViewModel"] as? [String: Any]
+            let sources = (thumbnail?["image"] as? [String: Any])?["sources"] as? [[String: Any]]
+            // The count is a badge such as "198 videos" or "5 episodes".
+            let count = (thumbnail?["overlays"] as? [[String: Any]] ?? [])
+                .compactMap { $0["thumbnailOverlayBadgeViewModel"] as? [String: Any] }
+                .flatMap { $0["thumbnailBadges"] as? [[String: Any]] ?? [] }
+                .compactMap { ($0["thumbnailBadgeViewModel"] as? [String: Any])?["text"] as? String }
+                .compactMap { extractNumber($0) }
+                .first
+            return PlaylistInfo(
+                id: id, title: title, videoCount: count,
+                thumbnailURL: (sources?.last?["url"] as? String).flatMap { URL(string: $0) })
+        }
+
         func walk(_ obj: Any) {
             if let dict = obj as? [String: Any] {
                 let rendererKeys = ["playlistRenderer", "gridPlaylistRenderer", "compactPlaylistRenderer"]
@@ -169,6 +193,10 @@ extension InnerTubeAPI {
                     playlists.append(info)
                 } else if let renderer = dict["specialCollectionRenderer"] as? [String: Any],
                     let info = extractSpecialCollection(from: renderer)
+                {
+                    playlists.append(info)
+                } else if let lockup = dict["lockupViewModel"] as? [String: Any],
+                    let info = extractPlaylistFromLockup(lockup)
                 {
                     playlists.append(info)
                 } else {

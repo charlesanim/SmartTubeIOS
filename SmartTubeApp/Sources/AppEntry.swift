@@ -353,9 +353,17 @@ struct AppEntry: App {
                         dismissButton: .default(Text("OK"))
                     )
                 }
+                .newVideoAlerts(api: api, auth: authService, settings: settingsStore) { handleOpenURL($0) }
                 #endif
             }
         }
+        #if os(iOS)
+        .backgroundTask(.appRefresh(NewVideoAlerts.refreshTaskID)) {
+            // swiftlint:disable:next closure_parameter_position
+            [api = api, authService = authService, settingsStore = settingsStore] in
+            await NewVideoAlerts.shared.check(api: api, auth: authService, settings: settingsStore)
+        }
+        #endif
         #endif
     }
 

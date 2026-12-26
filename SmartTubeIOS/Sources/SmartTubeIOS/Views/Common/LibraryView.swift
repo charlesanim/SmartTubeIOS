@@ -69,7 +69,7 @@ public struct LibraryView: View {
         }
         #endif
         .navigationDestination(item: $selectedPlaylist) { stub in
-            PlaylistView(playlistId: stub.id, playlistTitle: stub.title, api: api)
+            PlaylistView(playlistId: stub.id, playlistTitle: stub.title, api: api, isInLibrary: true)
         }
         .navigationDestination(item: $channelDestination) { dest in
             ChannelView(channelId: dest.channelId)
@@ -139,7 +139,9 @@ public struct LibraryView: View {
                     segmentSignInPrompt
                 } else if browseVM.isLoading && browseVM.videoGroups.flatMap({ $0.videos }).isEmpty {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if browseVM.videoGroups.flatMap({ $0.videos }).isEmpty && !browseVM.isLoading {
+                } else if selectedSection != .playlists, !browseVM.isLoading,
+                    browseVM.videoGroups.flatMap({ $0.videos }).isEmpty
+                {
                     emptyLibraryView
                 } else {
                     let applyHideShorts = store.settings.hideShorts && selectedSection != .history
@@ -155,6 +157,9 @@ public struct LibraryView: View {
 
                         if browseVM.isLoading && videos.isEmpty {
                             ProgressView().frame(maxWidth: .infinity).padding()
+                        }
+                        if selectedSection == .playlists, auth.isSignedIn {
+                            NewPlaylistRow()
                         }
                         if selectedSection == .playlists, queueVideosCount > 0 {
                             currentQueueRow

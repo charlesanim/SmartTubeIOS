@@ -28,6 +28,8 @@ struct WatchPageControls: View {
             }
             transportRow
         }
+        // The preview takes their place.
+        .opacity(vm.isScrubbing ? 0 : 1)
         .foregroundStyle(.white)
         .buttonStyle(.plain)
     }
@@ -132,12 +134,12 @@ struct WatchPageControls: View {
                 HStack(spacing: 3) {
                     Text(formatDuration(vm.isScrubbing ? vm.scrubTime : vm.currentTime))
                         .accessibilityIdentifier(AccessibilityID.WatchPage.currentTime)
-                    Text(verbatim: "/").opacity(0.7)
+                    Text(verbatim: "/").opacity(0.7)  // verbatim: separator
                     Text(formatDuration(vm.duration))
                         .opacity(0.7)
                         .accessibilityIdentifier(AccessibilityID.WatchPage.duration)
                     if let chapter {
-                        Text(verbatim: "· \(chapter.title)").lineLimit(1)
+                        Text(verbatim: "· \(chapter.title)").lineLimit(1)  // verbatim: chapter title from YouTube
                     }
                 }
                 .timePill()
@@ -246,6 +248,12 @@ struct WatchPageProgressBar: View {
                 }
             }
             .frame(maxHeight: .infinity)
+            .overlay(alignment: .bottomLeading) {
+                if vm.isScrubbing {
+                    ScrubOverlay(vm: vm, width: width)
+                        .padding(.bottom, (Self.touchHeight + Self.trackHeight) / 2)
+                }
+            }
             .contentShape(Rectangle())
             .highPriorityGesture(scrubGesture(width: width))
         }
