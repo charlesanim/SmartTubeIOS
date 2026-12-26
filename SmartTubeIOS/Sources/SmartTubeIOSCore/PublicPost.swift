@@ -22,7 +22,7 @@ public enum PublicPostError: Error, Equatable, Sendable {
         return .unconfirmed
     }
 
-    init(_ error: any Error) {
+    public init(_ error: any Error) {
         switch error {
         case let error as PublicPostError:
             self = error

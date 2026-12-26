@@ -13,10 +13,6 @@ enum AccessibilityID {
         static let newVideoAlertsChannelsLink = "settings.newVideoAlertsChannelsLink"
     }
 
-    enum Channel {
-        static let newVideoAlertsButton = "channel.newVideoAlertsButton"
-    }
-
     enum Player {
         static let voteCountsRow = "player.moreMenu.voteCountsRow"
         static let likeRow = "player.moreMenu.likeRow"
@@ -66,6 +62,7 @@ enum AccessibilityID {
     }
 
     enum Channel {
+        static let newVideoAlertsButton = "channel.newVideoAlertsButton"
         static let searchField = "channel.searchField"
         static let clearSearchButton = "channel.clearSearchButton"
         static let emptyTab = "channel.emptyTab"
