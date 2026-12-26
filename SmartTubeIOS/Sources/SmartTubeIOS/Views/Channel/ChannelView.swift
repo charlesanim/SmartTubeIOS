@@ -93,6 +93,9 @@ public struct ChannelView: View {
                     }
                 }
                 #else
+                #if os(iOS)
+                ToolbarItem(placement: .topBarTrailing) { NewVideoAlertsButton(channel: channel) }
+                #endif
                 ToolbarItem(placement: .topBarTrailing) {
                     let isExcluded = store.settings.sponsorBlockExcludedChannels[channel.id] != nil
                     Button {

@@ -175,6 +175,8 @@ enum AppSymbol {
     static let audioOnly = "waveform.circle"
 
     // MARK: - Status / info
+    static let alertsOn = "bell"
+    static let alertsOff = "bell.slash"
     static let warning = "exclamationmark.triangle.fill"
     static let clock = "clock"
     static let questionCircle = "questionmark.circle"
