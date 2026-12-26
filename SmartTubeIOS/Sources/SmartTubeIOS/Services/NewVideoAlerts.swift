@@ -66,20 +66,15 @@ public final class NewVideoAlerts {
 
     // MARK: Checks
 
-    /// Call when the setting changes. Turning alerts on records today's feed as the baseline.
-    public func settingChanged(api: InnerTubeAPI, auth: AuthService, settings: SettingsStore) async {
+    /// Call when alerts are turned on or off, or another account or channel becomes active.
+    /// Forgets the old baseline; the current feed becomes the new one.
+    func restart(api: InnerTubeAPI, auth: AuthService, settings: SettingsStore) async {
         await stopCurrentCheck()
         await NewVideoAlertStore.shared.reset()
         guard settings.settings.newVideoAlertsEnabled else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshTaskID)
             return
         }
-        await check(api: api, auth: auth, settings: settings)
-    }
-
-    /// Call when another account or channel becomes active. Its current feed becomes the baseline.
-    func accountChanged(api: InnerTubeAPI, auth: AuthService, settings: SettingsStore) async {
-        await stopCurrentCheck()
         await check(api: api, auth: auth, settings: settings)
     }
 
@@ -244,10 +239,10 @@ private struct NewVideoAlertsModifier: ViewModifier {
                 }
             }
             .onChange(of: settings.settings.newVideoAlertsEnabled) { _, _ in
-                Task { await NewVideoAlerts.shared.settingChanged(api: api, auth: auth, settings: settings) }
+                Task { await NewVideoAlerts.shared.restart(api: api, auth: auth, settings: settings) }
             }
             .onChange(of: NewVideoAlerts.accountID(of: auth)) { _, _ in
-                Task { await NewVideoAlerts.shared.accountChanged(api: api, auth: auth, settings: settings) }
+                Task { await NewVideoAlerts.shared.restart(api: api, auth: auth, settings: settings) }
             }
     }
 }
