@@ -25,11 +25,7 @@ extension PlayerInfo {
     /// Only H.264 with AAC: AV1 needs a recent iPhone, and VP9 doesn't go into an MP4 for AVPlayer.
     public func downloadSource(maxHeight: Int) -> DownloadSource? {
         let playable = formats.filter { $0.url != nil && $0.mimeType.hasPrefix("video/mp4") && $0.isH264 }
-        let videoOnly = playable.filter { !$0.hasSound && $0.lines > 0 }
-        let fitting = videoOnly.filter { $0.lines <= maxHeight }
-        let video =
-            fitting.max { ($0.lines, $0.bitrate ?? 0) < ($1.lines, $1.bitrate ?? 0) }
-            ?? videoOnly.min { ($0.lines, $0.bitrate ?? 0) < ($1.lines, $1.bitrate ?? 0) }
+        let video = playable.filter { !$0.hasSound && $0.lines > 0 }.best(maxHeight: maxHeight)
         let audio =
             formats
             .filter { $0.url != nil && $0.mimeType.hasPrefix("audio/mp4") && $0.mimeType.contains("mp4a") }
@@ -37,8 +33,15 @@ extension PlayerInfo {
         if let videoURL = video?.url, let audioURL = audio?.url {
             return DownloadSource(videoURL: videoURL, audioURL: audioURL)
         }
-        return playable.filter(\.hasSound).max { ($0.bitrate ?? 0) < ($1.bitrate ?? 0) }?.url
+        return playable.filter(\.hasSound).best(maxHeight: maxHeight)?.url
             .map { DownloadSource(videoURL: $0, audioURL: nil) }
+    }
+}
+
+extension [VideoFormat] {
+    fileprivate func best(maxHeight: Int) -> VideoFormat? {
+        filter { $0.lines <= maxHeight }.max { ($0.lines, $0.bitrate ?? 0) < ($1.lines, $1.bitrate ?? 0) }
+            ?? self.min { ($0.lines, $0.bitrate ?? 0) < ($1.lines, $1.bitrate ?? 0) }
     }
 }
 

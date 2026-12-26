@@ -117,6 +117,10 @@ public final class PlayerStateStore {
             castSource: YouTubeCastStreamSource(api: api),
             // The view model only gets its settings once it plays something.
             recorder: CastWatchRecorder(api: api) { settingsStore.settings.historyState == .enabled })
+        downloads.leavePlayer = { [weak self] in
+            guard let self, presentation == .fullScreen else { return }
+            if settingsStore.settings.miniPlayerEnabled { minimize() } else { stop() }
+        }
     }
 
     // MARK: - Actions
@@ -136,7 +140,8 @@ public final class PlayerStateStore {
         //   3. Not playing — item is parked (fix12 park path): stop() keeps the
         //      AVPlayerItem alive but pauses and sets isPlaying=false. On re-tap,
         //      call load() so the park fast-path in PlaybackViewModel resumes it.
-        if vm.currentVideoId != video.id || vm.player.currentItem == nil || !vm.isPlaying {
+        //   4. The video was downloaded, and what plays is its stream.
+        if vm.currentVideoId != video.id || vm.player.currentItem == nil || !vm.isPlaying || vm.isStreaming(video) {
             vm.load(video: video, incognito: incognito)
         } else if incognito {
             vm.isIncognito = true

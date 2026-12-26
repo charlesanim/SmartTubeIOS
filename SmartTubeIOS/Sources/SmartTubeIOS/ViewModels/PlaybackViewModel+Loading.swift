@@ -32,7 +32,7 @@ extension PlaybackViewModel {
         // SwiftUI can trigger load() multiple times during a single navigation (e.g.
         // selectedVideo binding re-evaluated while a queue autoplay is in flight).
         // Each duplicate spawns its own loadAsync → its own Crashlytics event storm.
-        if currentVideo?.id == video.id, isLoading {
+        if currentVideo?.id == video.id, isLoading, !isStreaming(video) {
             playerLog.notice("[load] already loading \(video.id) — ignoring duplicate call")
             if incognito { isIncognito = true }
             return
@@ -59,7 +59,7 @@ extension PlaybackViewModel {
         // cycle). Re-activates AVAudioSession, wires end/stall observers, and resumes.
         // Expected: <0.1s in-app → ~0.5s reported (XCTest polling overhead only).
         if let parked = parkedVideoId,
-            parked == video.id,
+            parked == video.id, !isStreaming(video),
             // Switching incognito on or off needs the fresh tracking session below; resuming
             // the old one would report what was watched privately.
             isIncognito == incognito,

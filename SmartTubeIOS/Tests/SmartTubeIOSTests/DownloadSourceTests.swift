@@ -78,6 +78,10 @@ struct DownloadSourceTests {
     func muxed() {
         let both = format("both", #"video/mp4; codecs="avc1.42001E, mp4a.40.2""#, width: 640, height: 360)
         #expect(source([both]) == ["both"])
+        let larger = format(
+            "larger", #"video/mp4; codecs="avc1.64001F, mp4a.40.2""#, width: 1280, height: 720, bitrate: 9)
+        #expect(source([both, larger]) == ["larger"])
+        #expect(source([both, larger], maxHeight: 480) == ["both"])
         #expect(source([both, format("silent", Self.h264, width: 1920, height: 1080)]) == ["both"])
         #expect(source([both] + qualities) == ["1080", "sound"])
     }

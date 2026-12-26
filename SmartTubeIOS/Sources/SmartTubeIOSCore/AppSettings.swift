@@ -365,7 +365,7 @@ extension AppSettings {
 
     /// On an iPhone a video goes on when the phone locks. Leaving the app on Apple TV or a Mac isn't the same.
     static var playsInBackgroundByDefault: Bool {
-        #if os(iOS)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
         true
         #else
         false

@@ -8,9 +8,12 @@ import SmartTubeIOSCore
 final class DownloadSession: NSObject, URLSessionDownloadDelegate, Sendable {
     enum Event: Sendable {
         case progress(DownloadPieceID, received: Int64, expected: Int64)
-        /// The piece is in the store if the status is 200 or 206.
-        case answered(DownloadPieceID, status: Int)
-        case failed(DownloadPieceID, any Error)
+        /// A piece has arrived. The store holds the file until it is accepted.
+        case arrived(DownloadPieceID, file: URL)
+        /// The piece arrived, but couldn't be stored.
+        case notStored(DownloadPieceID, any Error)
+        case refused(DownloadPieceID, task: Int, status: Int)
+        case failed(DownloadPieceID, task: Int, any Error)
         /// Everything that happened while the app was suspended has been reported.
         case caughtUp
     }
@@ -53,14 +56,20 @@ final class DownloadSession: NSObject, URLSessionDownloadDelegate, Sendable {
     ) {
         // The file is gone when this returns. An error page isn't a piece.
         guard let piece = downloadTask.piece, [200, 206].contains(downloadTask.status) else { return }
-        let destination = store.fileURL(for: piece)
-        try? FileManager.default.removeItem(at: destination)
-        try? FileManager.default.moveItem(at: location, to: destination)
+        do {
+            continuation.yield(.arrived(piece, file: try store.hold(location, of: piece.job)))
+        } catch {
+            continuation.yield(.notStored(piece, error))
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         guard let piece = task.piece else { return }
-        continuation.yield(error.map { .failed(piece, $0) } ?? .answered(piece, status: task.status))
+        if let error {
+            continuation.yield(.failed(piece, task: task.taskIdentifier, error))
+        } else if ![200, 206].contains(task.status) {
+            continuation.yield(.refused(piece, task: task.taskIdentifier, status: task.status))
+        }
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {

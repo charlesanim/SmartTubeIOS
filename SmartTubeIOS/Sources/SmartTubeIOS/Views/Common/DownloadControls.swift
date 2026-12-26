@@ -16,7 +16,7 @@ struct DownloadMenuItem: View {
     var body: some View {
         if isKnown {
             Button {
-                downloads.isShowingList = true
+                downloads.showList()
                 onSelect()
             } label: {
                 Label(String(localized: "Show in Downloads", bundle: .module), systemImage: AppSymbol.library)

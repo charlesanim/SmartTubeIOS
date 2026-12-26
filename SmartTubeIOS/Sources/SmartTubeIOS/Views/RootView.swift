@@ -240,12 +240,7 @@ struct MainTabView: View {
             // Above the tab bar and the mini player.
             bottomPadding: tabBarBottomInset + 78
         )
-        .onChange(of: playerState.downloads.isShowingList) { _, isShowing in
-            guard isShowing else { return }
-            selectedTab = .library
-            guard playerState.presentation == .fullScreen else { return }
-            if store.settings.miniPlayerEnabled { playerState.minimize() } else { playerState.stop() }
-        }
+        .onChange(of: playerState.downloads.listRequests) { selectedTab = .library }
         // Also applies to a video in the mini player.
         .onChange(of: store.settings.backgroundPlaybackEnabled) { playerState.vm.updateSettings(store.settings) }
         .landscapePlayerCover(item: fullScreenBinding, dismissStore: playerState) { video in

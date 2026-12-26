@@ -23,16 +23,16 @@ final class VideoDownloadUITests: XCTestCase {
     }
 
     func testDownloadFromPlayerAppearsInLibrary() throws {
-        let downloadButton = app.buttons["watchPage.downloadButton"].firstMatch
-        guard downloadButton.waitForExistence(timeout: 20) else {
-            throw XCTSkip("The player did not open: no network, or the video isn't available")
+        // Everything after this has to work. YouTube answers this address with an empty page.
+        guard let url = URL(string: "https://www.youtube.com/generate_204"), (try? Data(contentsOf: url)) != nil else {
+            throw XCTSkip("YouTube can't be reached from here")
         }
+        let downloadButton = app.buttons["watchPage.downloadButton"].firstMatch
+        XCTAssertTrue(downloadButton.waitForExistence(timeout: 20), "The player must offer the download")
         if downloadButton.label != "Downloaded" { downloadButton.tap() }
         let isDownloaded = expectation(
             for: NSPredicate(format: "label == 'Downloaded'"), evaluatedWith: downloadButton)
-        guard XCTWaiter.wait(for: [isDownloaded], timeout: 120) == .completed else {
-            throw XCTSkip("The download did not finish: YouTube's servers can't be reached from here")
-        }
+        XCTAssertEqual(XCTWaiter.wait(for: [isDownloaded], timeout: 120), .completed, "The download must finish")
 
         app.buttons["player.backButton"].firstMatch.tap()
         UITestHelpers.tapTab(named: "Library", in: app)

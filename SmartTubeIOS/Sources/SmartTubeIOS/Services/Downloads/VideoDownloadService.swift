@@ -43,6 +43,10 @@ public final class VideoDownloadService {
     public var notice: String?
     /// Asks the app to show the downloads in the library, which sets it back.
     public var isShowingList = false
+    /// Goes up when the list should be shown. The library resets `isShowingList`, perhaps before others see it.
+    private(set) var listRequests = 0
+    /// Closes the full-screen player, which would cover the list.
+    @ObservationIgnored var leavePlayer: () -> Void = {}
 
     private let api: InnerTubeAPI
     private let store: DownloadStore
@@ -57,7 +61,7 @@ public final class VideoDownloadService {
     /// The app's own work on a job, before and after iOS downloads the pieces.
     private var work: [UUID: Task<Void, Never>] = [:]
     /// The pieces that iOS has been asked for, with the bytes that have arrived.
-    private var requested: [DownloadPieceID: Int64] = [:]
+    private var requested: [DownloadPieceID: (task: Int, received: Int64)] = [:]
     private var tries: [DownloadPieceID: Int] = [:]
     /// The bytes in complete pieces.
     private var received: [UUID: Int64] = [:]
@@ -99,6 +103,12 @@ public final class VideoDownloadService {
         let job = DownloadJob(video: video)
         jobs[job.id] = job
         items.append(Item(video: video, phase: .preparing, job: job.id))
+        do {
+            // Before the first step, so that the download survives if iOS closes the app.
+            try jobStore.save(job)
+        } catch {
+            return fail(job.id, error)
+        }
         notice = String(localized: "Downloading…", bundle: .module)
         advance(job.id)
     }
@@ -107,6 +117,14 @@ public final class VideoDownloadService {
         guard let item = items.first(where: { $0.id == videoId }) else { return }
         items.removeAll { $0.id == videoId }
         discard(item.job)
+    }
+
+    /// Shows the downloads in the library, also from the full-screen player.
+    func showList() {
+        isShowingList = true
+        listRequests += 1
+        // Not left to the tab view: it doesn't update while the player covers it.
+        leavePlayer()
     }
 
     /// Returns when the downloads that iOS woke the app for are saved.
@@ -124,7 +142,7 @@ public final class VideoDownloadService {
                 task.cancel()
                 continue
             }
-            requested[piece] = task.countOfBytesReceived
+            requested[piece] = (task.taskIdentifier, task.countOfBytesReceived)
         }
         for id in jobs.keys { advance(id) }
     }
@@ -142,7 +160,7 @@ public final class VideoDownloadService {
             return start(id) { try await $0.finish(id) }
         }
         let missingSize = missing.reduce(0) { $0 + Int64($1.range?.count ?? 0) }
-        received[id] = (job.totalSize ?? 0) - missingSize
+        received[id] = job.totalSize.map { $0 - missingSize } ?? 0
         for piece in missing { request(piece, of: job, after: delay) }
         updateProgress(of: job)
     }
@@ -165,7 +183,6 @@ public final class VideoDownloadService {
     private func request(_ piece: DownloadJob.Piece, of job: DownloadJob, after delay: TimeInterval) {
         let id = DownloadPieceID(piece, of: job)
         guard requested[id] == nil else { return }
-        requested[id] = 0
         var request = URLRequest(url: job.parts[piece.part].url)
         // YouTube ties a stream to the client that asked for it.
         request.setValue(clients[job.client].userAgent, forHTTPHeaderField: "User-Agent")
@@ -173,6 +190,7 @@ public final class VideoDownloadService {
             request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
         }
         let task = urlSession.downloadTask(with: request)
+        requested[id] = (task.taskIdentifier, 0)
         task.taskDescription = id.description
         if delay > 0 { task.earliestBeginDate = Date(timeIntervalSinceNow: delay) }
         task.resume()
@@ -182,20 +200,25 @@ public final class VideoDownloadService {
         switch event {
         case .progress(let piece, let bytes, let expected):
             guard requested[piece] != nil, let job = jobs[piece.job] else { return }
-            requested[piece] = bytes
+            requested[piece]?.received = bytes
             updateProgress(of: job, expected: expected)
-        case .answered(let piece, let status):
-            guard let job = job(waitingFor: piece) else { return }
-            if ![200, 206].contains(status) { troubles[job.id] = "HTTP \(status)" }
-            switch status {
-            case 200, 206: retry(piece, after: 0)
-            case 429, 500...: retry(piece, after: 5)
-            default:
-                downloadLog.notice("[download] status \(status) for \(job.video.id)")
-                renew(job)
+        case .arrived(let piece, let file):
+            // Also welcome from a request that was already given up for lost.
+            guard isCurrent(piece), work[piece.job] == nil else {
+                try? FileManager.default.removeItem(at: file)
+                return
             }
-        case .failed(let piece, let error):
-            guard job(waitingFor: piece) != nil else { return }
+            accept(file, as: piece)
+        case .notStored(let piece, let error):
+            // Most likely the phone is full. Trying again would only download it for nothing.
+            if isCurrent(piece) { fail(piece.job, error) }
+        case .refused(let piece, let task, let status):
+            guard let job = job(waitingFor: piece, from: task) else { return }
+            downloadLog.notice("[download] status \(status) for \(job.video.id)")
+            troubles[job.id] = "HTTP \(status)"
+            if status == 429 || status >= 500 { retry(piece, after: 5) } else { renew(job) }
+        case .failed(let piece, let task, let error):
+            guard job(waitingFor: piece, from: task) != nil else { return }
             downloadLog.notice("[download] piece failed: \(error.localizedDescription)")
             troubles[piece.job] = error.localizedDescription
             retry(piece, after: 2)
@@ -204,18 +227,36 @@ public final class VideoDownloadService {
         }
     }
 
-    /// Nil for a late answer to a request that no longer matters.
-    private func job(waitingFor piece: DownloadPieceID) -> DownloadJob? {
-        requested[piece] = nil
-        guard let job = jobs[piece.job], job.client == piece.client, job.attempt == piece.attempt else { return nil }
-        return job
+    private func isCurrent(_ piece: DownloadPieceID) -> Bool {
+        jobs[piece.job].map { $0.client == piece.client && $0.attempt == piece.attempt } ?? false
     }
 
-    /// Goes on with the job, which requests `piece` again unless it has arrived.
+    /// Nil for a late answer to a request that no longer matters.
+    private func job(waitingFor piece: DownloadPieceID, from task: Int) -> DownloadJob? {
+        guard isCurrent(piece), requested[piece]?.task == task else { return nil }
+        requested[piece] = nil
+        return jobs[piece.job]
+    }
+
+    private func accept(_ file: URL, as piece: DownloadPieceID) {
+        guard let job = jobs[piece.job] else { return }
+        do {
+            try jobStore.accept(file, as: piece)
+        } catch {
+            return fail(job.id, error)
+        }
+        requested[piece] = nil
+        // Cut short, if it is still missing.
+        let isMissing = jobStore.missingPieces(of: job).contains { DownloadPieceID($0, of: job) == piece }
+        if isMissing { retry(piece, after: 2) } else { advance(job.id) }
+    }
+
+    /// Goes on with the job, which requests `piece` again.
     private func retry(_ piece: DownloadPieceID, after delay: TimeInterval) {
-        tries[piece, default: 0] += 1
-        guard tries[piece, default: 0] <= Self.maximumTries else { return fail(piece.job, DownloadError.refused) }
-        advance(piece.job, after: delay * Double(tries[piece, default: 1]))
+        let count = tries[piece, default: 0] + 1
+        guard count < Self.maximumTries else { return fail(piece.job, DownloadError.interrupted) }
+        tries[piece] = count
+        advance(piece.job, after: delay * Double(count))
     }
 
     /// Gets new addresses, because YouTube refuses the current ones. They expire after some hours.
@@ -271,7 +312,8 @@ public final class VideoDownloadService {
     private func finish(_ id: UUID) async throws {
         guard let job = jobs[id] else { return }
         let file = try await Self.assemble(job, in: jobStore)
-        try await keep(file, of: job.video, details: job.details ?? job.video)
+        try Task.checkCancellation()
+        try keep(file, of: job.video, details: job.details ?? job.video)
         items.removeAll { $0.job == id }
         discard(id)
         notice = String(localized: "Downloaded. Find it in Library → Downloads.", bundle: .module)
@@ -285,32 +327,40 @@ public final class VideoDownloadService {
         return result
     }
 
-    private func keep(_ file: URL, of video: Video, details: Video) async throws {
+    private func keep(_ file: URL, of video: Video, details: Video) throws {
         let thumbnailURL = details.thumbnailURL ?? video.thumbnailURL
-        var thumbnail: Data?
-        if let thumbnailURL {
-            // Nice to have: the video is worth keeping without it.
-            thumbnail = try? await URLSession.shared.data(from: thumbnailURL).0
-        }
-        try Task.checkCancellation()
         try store.prepareDirectory()
         let destination = store.destinationURL(for: video.id)
         try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: file, to: destination)
-        try? thumbnail?.write(to: store.thumbnailFileURL(for: video.id))
-        store.add(
-            DownloadedVideo(
-                videoId: video.id, title: details.title.isEmpty ? video.title : details.title,
-                channelTitle: details.channelTitle.isEmpty ? video.channelTitle : details.channelTitle,
-                thumbnailURL: thumbnailURL, duration: details.duration ?? video.duration ?? 0,
-                fileURL: destination, downloadedAt: Date()))
+        do {
+            try store.add(
+                DownloadedVideo(
+                    videoId: video.id, title: details.title.isEmpty ? video.title : details.title,
+                    channelTitle: details.channelTitle.isEmpty ? video.channelTitle : details.channelTitle,
+                    thumbnailURL: thumbnailURL, duration: details.duration ?? video.duration ?? 0,
+                    fileURL: destination, downloadedAt: Date()))
+        } catch {
+            // Nothing would list the file, or ever delete it.
+            try? FileManager.default.removeItem(at: destination)
+            throw error
+        }
+        // Afterwards, because the video is worth keeping without it.
+        if let thumbnailURL { Task { await saveThumbnail(thumbnailURL, of: video.id) } }
+    }
+
+    private func saveThumbnail(_ url: URL, of videoId: String) async {
+        let request = URLRequest(url: url, timeoutInterval: 15)
+        guard let data = try? await URLSession.shared.data(for: request).0, store.contains(videoId) else { return }
+        try? data.write(to: store.thumbnailFileURL(for: videoId))
     }
 
     // MARK: - State
 
     private func updateProgress(of job: DownloadJob, expected: Int64 = 0) {
-        let arriving = requested.reduce(0) { $0 + ($1.key.job == job.id ? $1.value : 0) }
-        let total = job.totalSize ?? expected
+        let arriving = requested.reduce(0) { $0 + ($1.key.job == job.id ? $1.value.received : 0) }
+        // `expected` is the size of one file, so it says nothing about a job with two.
+        let total = job.totalSize ?? (job.parts.count == 1 ? expected : 0)
         guard total > 0 else { return setPhase(.downloading(0), of: job.id) }
         let done = Double((received[job.id] ?? 0) + arriving) / Double(total)
         // In whole percents, so that views don't update for every packet.
@@ -324,7 +374,8 @@ public final class VideoDownloadService {
 
     private func fail(_ id: UUID, _ error: any Error) {
         downloadLog.error("[download] failed \(jobs[id]?.video.id ?? ""): \(String(describing: error))")
-        let message = Self.message(for: error) + (troubles[id].map { " (\($0))" } ?? "")
+        var message = Self.message(for: error)
+        if error is DownloadError, let trouble = troubles[id] { message += " (\(trouble))" }
         discard(id)
         setPhase(.failed(message), of: id)
         notice = String(localized: "Download Failed", bundle: .module)
@@ -366,7 +417,7 @@ public final class VideoDownloadService {
 
     // MARK: - Errors
 
-    private enum DownloadError: Error { case live, noStream, refused }
+    private enum DownloadError: Error { case live, noStream, refused, interrupted }
 
     private static func message(for error: any Error) -> String {
         switch error {
@@ -374,6 +425,8 @@ public final class VideoDownloadService {
             String(localized: "Live videos can't be downloaded.", bundle: .module)
         case DownloadError.noStream, DownloadError.refused:
             String(localized: "YouTube doesn't offer this video for download.", bundle: .module)
+        case DownloadError.interrupted:
+            String(localized: "The download kept failing. Try again later.", bundle: .module)
         case is MP4Muxer.Failure:
             String(localized: "The downloaded files couldn't be put together.", bundle: .module)
         default:

@@ -10,6 +10,11 @@ private let playerLog = CrashlyticsLogger(category: "Player")
 // MARK: - Downloaded videos
 
 extension PlaybackViewModel {
+    /// Whether `video` is a downloaded file, but was last opened as a stream.
+    func isStreaming(_ video: Video) -> Bool {
+        video.isDownloaded && currentVideo?.localFileURL != video.localFileURL
+    }
+
     /// Plays a downloaded video from its file, without the network. Returns false if the file is gone.
     func playDownload(_ video: Video, from fileURL: URL) async -> Bool {
         guard DownloadStore.shared.destinationURL(for: video.id).path == fileURL.path,
@@ -21,6 +26,8 @@ extension PlaybackViewModel {
         await loadSavedPosition(for: video)
         guard !Task.isCancelled else { return true }
 
+        // Finding this video's segments needs the network. Those of the previous one would be skipped.
+        sponsorBlockManager.reset()
         let item = AVPlayerItem(url: fileURL)
         item.audioTimePitchAlgorithm = .spectral
         duration = video.duration ?? 0
